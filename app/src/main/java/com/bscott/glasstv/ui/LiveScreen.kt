@@ -70,6 +70,15 @@ private const val FAVS = "Favourites"
 
 @Composable
 fun VideoSurface(modifier: Modifier = Modifier) {
+    if (com.bscott.glasstv.PreviewMode.enabled) {
+        coil.compose.AsyncImage(
+            model = com.bscott.glasstv.PreviewMode.video,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = modifier,
+        )
+        return
+    }
     val exo = GlassApp.playback.player
     var view by remember { mutableStateOf<PlayerView?>(null) }
     AndroidView(
@@ -121,7 +130,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
         }
     }
     LaunchedEffect(mode, bannerTick) {
-        if (mode == LiveMode.BANNER) {
+        if (mode == LiveMode.BANNER && !com.bscott.glasstv.PreviewMode.enabled) {
             delay(6_000)
             mode = LiveMode.NONE
         }

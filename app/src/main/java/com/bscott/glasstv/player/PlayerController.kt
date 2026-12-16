@@ -143,6 +143,10 @@ class PlayerController(context: Context) {
             return
         }
         _session.value = s
+        if (com.bscott.glasstv.PreviewMode.enabled) {
+            _session.value = s.copy(status = Status.PLAYING)
+            return
+        }
         val dataSource = DefaultHttpDataSource.Factory()
             .setUserAgent(src.userAgent.ifBlank { DEFAULT_USER_AGENT })
             .setAllowCrossProtocolRedirects(true)

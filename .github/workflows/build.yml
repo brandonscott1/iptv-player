@@ -18,7 +18,11 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: ./gradlew --no-daemon testDebugUnitTest --tests 'com.bscott.glasstv.ParsersTest'
+      - name: Screenshots
+        id: shots
+        continue-on-error: true
+        run: ./gradlew --no-daemon recordRoborazziDebug --tests 'com.bscott.glasstv.ScreenshotTest'
       - name: Build APK
         run: ./gradlew --no-daemon assembleDebug
       - name: Rename APK
@@ -29,6 +33,17 @@ jobs:
         with:
           name: GlassTV-${{ github.run_number }}
           path: GlassTV-${{ github.run_number }}.apk
+      - name: Publish screenshots to the "screenshots" branch
+        if: github.ref == 'refs/heads/main' && always()
+        run: |
+          mkdir -p /tmp/shots
+          cp app/build/outputs/roborazzi/*.png /tmp/shots/ 2>/dev/null || echo "no screenshots"
+          cd /tmp/shots
+          echo "Build ${{ github.run_number }} from ${{ github.sha }} (screenshots step: ${{ steps.shots.outcome }})" > README.md
+          git init -q -b screenshots
+          git add -A
+          git -c user.name="GlassTV CI" -c user.email="ci@users.noreply.github.com" commit -qm "Screenshots for build ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" screenshots
       - name: Publish to "latest" release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2

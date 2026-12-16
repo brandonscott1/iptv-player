@@ -221,5 +221,11 @@ class Repository(private val context: Context) {
 
     fun clearCache() = cache.clear()
 
+    /** Screenshot tests only: show a fixed catalogue instead of loading providers. */
+    fun setCatalogueForPreview(c: Catalogue) {
+        loadJob?.cancel()
+        _catalogue.value = c
+    }
+
     companion object { private const val TAG = "Repository" }
 }
