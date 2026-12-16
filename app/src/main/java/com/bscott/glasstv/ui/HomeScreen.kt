@@ -84,14 +84,8 @@ fun HomeScreen(nav: Navigator) {
     val tileRequesters = remember { List(tiles.size) { FocusRequester() } }
     LaunchedEffect(Unit) { requestFocusSafely(tileRequesters[focusedTile.coerceIn(0, tiles.lastIndex)]) }
 
-    Box(Modifier.fillMaxSize()) {
-        // Hero artwork fills the screen; scrims keep text on dark ground.
-        AsyncImage(
-            model = featured?.backdrop ?: featured?.cover,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+    // Hero artwork fills the screen (and frosts the glass panels); scrims keep text on dark ground.
+    FrostedBackdrop(featured?.backdrop ?: featured?.cover) {
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xE60B0D12), Color(0x660B0D12), Color.Transparent))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.32f to Color(0x400B0D12), 0.55f to Color(0xF00B0D12), 1f to G.Bg)))
 
@@ -102,6 +96,8 @@ fun HomeScreen(nav: Navigator) {
                 if (cat.loading || cat.epgLoading) {
                     T(cat.status, size = 11.sp, color = G.TextFaint, modifier = Modifier.padding(end = 16.dp))
                 }
+                ProfileSwitcher { nav.go(Route.Profiles) }
+                Spacer(Modifier.width(16.dp))
                 Clock()
             }
             Spacer(Modifier.height(12.dp))

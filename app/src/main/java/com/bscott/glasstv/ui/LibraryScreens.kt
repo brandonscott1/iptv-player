@@ -182,8 +182,7 @@ fun SeriesListScreen(nav: Navigator) {
 // ---------------------------------------------------------------- shared detail layout
 
 @Composable
-private fun DetailBackdrop(image: String?) {
-    AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+private fun DetailScrims() {
     Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF00B0D12), 0.45f to Color(0x990B0D12), 1f to Color(0x1A0B0D12))))
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x330B0D12), 0.6f to Color(0x660B0D12), 1f to Color(0xF20B0D12))))
 }
@@ -245,8 +244,8 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
-        DetailBackdrop(detail?.backdrop ?: item.poster)
+    FrostedBackdrop(detail?.backdrop ?: item.poster) {
+        DetailScrims()
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
             Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
             Spacer(Modifier.height(36.dp))
@@ -332,8 +331,8 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
-        DetailBackdrop(detail?.backdrop ?: item.backdrop ?: item.cover)
+    FrostedBackdrop(detail?.backdrop ?: item.backdrop ?: item.cover) {
+        DetailScrims()
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
             Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
             Spacer(Modifier.height(16.dp))

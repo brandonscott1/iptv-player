@@ -85,6 +85,7 @@ fun Modifier.glass(corner: Dp = 14.dp, tint: Color = G.Glass): Modifier {
     val shape = RoundedCornerShape(corner)
     return this
         .clip(shape)
+        .frost()
         .background(tint)
         .background(Brush.verticalGradient(listOf(Color(0x14FFFFFF), Color.Transparent)))
         .border(1.dp, G.Edge, shape)
@@ -169,6 +170,7 @@ fun FocusCard(
                 }
             }
             .clip(shape)
+            .frost()
             .background(if (focused) focusedTint else tint)
             .background(Brush.verticalGradient(listOf(Color(if (focused) 0x24FFFFFF else 0x12FFFFFF), Color.Transparent)))
             .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else G.Edge, shape)

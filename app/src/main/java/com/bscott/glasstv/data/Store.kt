@@ -1,30 +1,173 @@
 package com.bscott.glasstv.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.UUID
 
-/** Small persisted state: providers, favourites, watch progress, last channel. */
-class Store(context: Context) {
+/** A viewer profile. Providers are shared; everything else is per profile. */
+data class Profile(
+    val id: String,
+    val name: String,
+    val colour: Int = 0,              // index into the avatar palette
+    val pinHash: String? = null,
+    val pinSalt: String? = null,
+    val startScreen: String = START_HOME,
+) {
+    val locked: Boolean get() = pinHash != null
 
-    private val prefs = context.getSharedPreferences("glasstv", Context.MODE_PRIVATE)
+    companion object {
+        const val START_HOME = "home"
+        const val START_LIVE = "live"
+    }
+}
+
+/**
+ * Persisted state.
+ *  - App-wide (shared by everyone): providers and the profile list.
+ *  - Per profile (own prefs file): favourites, watch progress, last channel.
+ * The favourites/progress flows keep their identity and swap contents when the
+ * active profile changes, so screens just keep collecting them.
+ */
+class Store(private val context: Context) {
+
+    private val global: SharedPreferences = context.getSharedPreferences("glasstv", Context.MODE_PRIVATE)
 
     private val _providers = MutableStateFlow(loadProviders())
     val providers: StateFlow<List<ProviderConfig>> = _providers
 
-    private val _favourites = MutableStateFlow(prefs.getStringSet("favourites", emptySet())!!.toSet())
-    val favourites: StateFlow<Set<String>> = _favourites
+    private val _profiles = MutableStateFlow(loadProfiles())
+    val profiles: StateFlow<List<Profile>> = _profiles
 
-    private val _progress = MutableStateFlow(loadProgress())
-    val progress: StateFlow<Map<String, WatchProgress>> = _progress
+    private val _active: MutableStateFlow<Profile>
+    val active: StateFlow<Profile> get() = _active
+
+    private var prefs: SharedPreferences
+
+    private val _favourites: MutableStateFlow<Set<String>>
+    val favourites: StateFlow<Set<String>> get() = _favourites
+
+    private val _progress: MutableStateFlow<Map<String, WatchProgress>>
+    val progress: StateFlow<Map<String, WatchProgress>> get() = _progress
+
+    init {
+        if (_profiles.value.isEmpty()) migrateToFirstProfile()
+        val lastId = global.getString("activeProfile", null)
+        val start = _profiles.value.firstOrNull { it.id == lastId } ?: _profiles.value.first()
+        _active = MutableStateFlow(start)
+        prefs = profilePrefs(start.id)
+        _favourites = MutableStateFlow(readFavourites())
+        _progress = MutableStateFlow(readProgress())
+    }
 
     var lastChannelKey: String?
         get() = prefs.getString("lastChannel", null)
         set(v) { prefs.edit().putString("lastChannel", v).apply() }
 
-    // ---- providers ----
+    // ---------------------------------------------------------------- profiles
+
+    /** True when the app should open on "Who's watching?". */
+    val needsPicker: Boolean get() = _profiles.value.size > 1 || _profiles.value.any { it.locked }
+
+    fun selectProfile(id: String) {
+        val p = _profiles.value.firstOrNull { it.id == id } ?: return
+        _active.value = p
+        prefs = profilePrefs(p.id)
+        _favourites.value = readFavourites()
+        _progress.value = readProgress()
+        global.edit().putString("activeProfile", p.id).apply()
+    }
+
+    fun newProfile(name: String): Profile =
+        Profile(id = UUID.randomUUID().toString().take(8), name = name, colour = _profiles.value.size % AVATAR_COLOURS)
+
+    fun saveProfile(p: Profile) {
+        val list = _profiles.value.toMutableList()
+        val i = list.indexOfFirst { it.id == p.id }
+        if (i >= 0) list[i] = p else list.add(p)
+        writeProfiles(list)
+        if (_active.value.id == p.id) _active.value = p
+    }
+
+    fun deleteProfile(id: String) {
+        val list = _profiles.value.filterNot { it.id == id }
+        if (list.isEmpty()) return // always keep one profile
+        writeProfiles(list)
+        context.deleteSharedPreferences(prefsName(id))
+        if (_active.value.id == id) selectProfile(list.first().id)
+    }
+
+    fun withPin(p: Profile, pin: String?): Profile {
+        if (pin.isNullOrEmpty()) return p.copy(pinHash = null, pinSalt = null)
+        val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val salt = saltBytes.joinToString("") { "%02x".format(it) }
+        return p.copy(pinHash = hashPin(salt, pin), pinSalt = salt)
+    }
+
+    fun checkPin(p: Profile, pin: String): Boolean {
+        val hash = p.pinHash ?: return true
+        val salt = p.pinSalt ?: return false
+        return MessageDigest.isEqual(hash.toByteArray(), hashPin(salt, pin).toByteArray())
+    }
+
+    private fun hashPin(salt: String, pin: String): String {
+        var bytes = (salt + pin).toByteArray()
+        val md = MessageDigest.getInstance("SHA-256")
+        repeat(5_000) { bytes = md.digest(bytes) }   // slow it down a little against guessing
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun prefsName(id: String) = "profile_$id"
+    private fun profilePrefs(id: String) = context.getSharedPreferences(prefsName(id), Context.MODE_PRIVATE)
+
+    private fun writeProfiles(list: List<Profile>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("id", p.id); put("name", p.name); put("colour", p.colour)
+                put("pinHash", p.pinHash ?: ""); put("pinSalt", p.pinSalt ?: ""); put("start", p.startScreen)
+            })
+        }
+        global.edit().putString("profiles", arr.toString()).apply()
+        _profiles.value = list
+    }
+
+    private fun loadProfiles(): List<Profile> {
+        val raw = global.getString("profiles", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                Profile(
+                    id = o.optString("id"),
+                    name = o.optString("name"),
+                    colour = o.optInt("colour"),
+                    pinHash = o.optString("pinHash").ifBlank { null },
+                    pinSalt = o.optString("pinSalt").ifBlank { null },
+                    startScreen = o.optString("start", Profile.START_HOME),
+                )
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
+    /** First run after the update: the single user's data becomes the first profile. */
+    private fun migrateToFirstProfile() {
+        val first = Profile(id = "main", name = "Main", colour = 0)
+        val target = profilePrefs(first.id).edit()
+        global.getStringSet("favourites", null)?.let { target.putStringSet("favourites", it.toSet()) }
+        global.getString("progress", null)?.let { target.putString("progress", it) }
+        global.getString("lastChannel", null)?.let { target.putString("lastChannel", it) }
+        target.apply()
+        global.edit().remove("favourites").remove("progress").remove("lastChannel").apply()
+        writeProfiles(listOf(first))
+    }
+
+    // ---------------------------------------------------------------- providers (shared)
 
     fun saveProviders(list: List<ProviderConfig>) {
         val arr = JSONArray()
@@ -35,12 +178,12 @@ class Store(context: Context) {
                 put("userAgent", p.userAgent); put("liveFormat", p.liveFormat)
             })
         }
-        prefs.edit().putString("providers", arr.toString()).apply()
+        global.edit().putString("providers", arr.toString()).apply()
         _providers.value = list
     }
 
     private fun loadProviders(): List<ProviderConfig> {
-        val raw = prefs.getString("providers", null) ?: return emptyList()
+        val raw = global.getString("providers", null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
@@ -60,7 +203,9 @@ class Store(context: Context) {
         } catch (e: Exception) { emptyList() }
     }
 
-    // ---- favourites ----
+    // ---------------------------------------------------------------- favourites (per profile)
+
+    private fun readFavourites(): Set<String> = prefs.getStringSet("favourites", emptySet())!!.toSet()
 
     fun toggleFavourite(channelKey: String): Boolean {
         val set = _favourites.value.toMutableSet()
@@ -70,12 +215,11 @@ class Store(context: Context) {
         return added
     }
 
-    // ---- progress ----
+    // ---------------------------------------------------------------- progress (per profile)
 
     fun saveProgress(p: WatchProgress) {
         val map = _progress.value.toMutableMap()
         map[p.key] = p
-        // Keep the newest 300 entries.
         val trimmed = map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.key }
         _progress.value = trimmed
         val arr = JSONArray()
@@ -89,7 +233,7 @@ class Store(context: Context) {
         prefs.edit().putString("progress", arr.toString()).apply()
     }
 
-    private fun loadProgress(): Map<String, WatchProgress> {
+    private fun readProgress(): Map<String, WatchProgress> {
         val raw = prefs.getString("progress", null) ?: return emptyMap()
         return try {
             val arr = JSONArray(raw)
@@ -120,5 +264,9 @@ class Store(context: Context) {
             if (w.kind == "episode" && !seenSeries.add(w.refKey)) return@filter false
             w.fraction in 0.02f..0.92f
         }.take(12)
+    }
+
+    companion object {
+        const val AVATAR_COLOURS = 6
     }
 }

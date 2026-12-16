@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ fun TextInputDialog(
         keyboard?.show()
     }
     Dialog(onDismissRequest = onCancel) {
+        CompositionLocalProvider(LocalFrost provides null) {
         Column(
             Modifier.width(560.dp).glass(corner = 18.dp, tint = Color(0xF2121722)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -100,6 +102,7 @@ fun TextInputDialog(
                 ActionButton("Save", null, { onDone(text.trim()) })
                 ActionButton("Cancel", null, onCancel)
             }
+        }
         }
     }
 }
@@ -129,7 +132,10 @@ fun SettingsScreen(nav: Navigator) {
                 repo.store.saveProviders(list)
                 repo.refresh(force = true)
                 editing = null
-                if (!nav.canGoBack) nav.replace(Route.Home)
+                if (!nav.canGoBack) {
+                    nav.stack.clear()
+                    entryRoutes(repo.store).forEach { nav.go(it) }
+                }
             },
             onDelete = {
                 repo.store.saveProviders(providers.filterNot { it.id == draft.id })
@@ -203,6 +209,7 @@ fun SettingsScreen(nav: Navigator) {
                 if (providers.isEmpty()) firstFr else null,
             )
             if (providers.isNotEmpty()) ActionButton("Reload everything", Icons.Filled.Refresh, { repo.refresh(force = true) })
+            ActionButton("Profiles", null, { nav.go(Route.Profiles) })
         }
 
         Spacer(Modifier.height(20.dp))

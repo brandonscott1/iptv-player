@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bscott.glasstv.GlassApp
+import com.bscott.glasstv.data.Profile
+import com.bscott.glasstv.data.Store
 import com.bscott.glasstv.data.StreamSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -39,6 +41,8 @@ sealed interface Route {
     data class Play(val req: PlayRequest) : Route
     data object Search : Route
     data object Settings : Route
+    data object Profiles : Route
+    data class ProfileEdit(val id: String?) : Route
 }
 
 /** Everything the VOD player needs, including what to save for Continue Watching. */
@@ -55,9 +59,9 @@ data class PlayRequest(
     val startMs: Long = 0,
 )
 
-class Navigator(initial: Route) {
+class Navigator(initial: List<Route>) {
     private var nextId = 0
-    val stack = mutableStateListOf(nextId++ to initial)
+    val stack = mutableStateListOf<Pair<Int, Route>>().apply { initial.forEach { add(nextId++ to it) } }
     val top: Pair<Int, Route> get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
 
@@ -76,6 +80,12 @@ class Navigator(initial: Route) {
         }
     }
 
+    /** Opens the app for a profile: Home, plus Live TV on top if that's its start screen. */
+    fun enterProfile(profile: Profile) {
+        stack.clear()
+        stack.addAll(startRoutes(profile).map { nextId++ to it })
+    }
+
     /** Pops the top screen and returns its id so its saved state can be dropped. */
     fun back(): Int? {
         if (stack.size <= 1) return null
@@ -83,11 +93,18 @@ class Navigator(initial: Route) {
     }
 }
 
+fun startRoutes(profile: Profile): List<Route> =
+    if (profile.startScreen == Profile.START_LIVE) listOf(Route.Home, Route.Live(null, showList = false)) else listOf(Route.Home)
+
+/** Where to go once providers exist: the profile picker, or straight in. */
+fun entryRoutes(store: Store): List<Route> =
+    if (store.needsPicker) listOf(Route.Profiles) else startRoutes(store.active.value)
+
 @Composable
 fun GlassTvApp() {
     val repo = GlassApp.repo
     val nav = remember {
-        Navigator(if (repo.store.providers.value.isEmpty()) Route.Settings else Route.Home)
+        Navigator(if (repo.store.providers.value.isEmpty()) listOf(Route.Settings) else entryRoutes(repo.store))
     }
     val holder = rememberSaveableStateHolder()
 
@@ -110,6 +127,8 @@ fun GlassTvApp() {
                         is Route.Play -> VodPlayerScreen(nav, route.req)
                         Route.Search -> SearchScreen(nav)
                         Route.Settings -> SettingsScreen(nav)
+                        Route.Profiles -> ProfilesScreen(nav)
+                        is Route.ProfileEdit -> ProfileEditScreen(nav, route.id)
                     }
                 }
             }
