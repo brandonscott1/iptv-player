@@ -145,7 +145,7 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
 
         private val prefixRe = Regex("""^\s*(\[[^\]]*]|\|[^|]*\||[A-Z]{2,4}\s*[-:|•]\s+)\s*""")
         private val bracketRe = Regex("""[\[(][^\])]*[\])]""")
-        private val qualityRe = Regex("""\b(4k|uhd|fhd|hd|sd|hevc|x26[45]|h\.?26[45]|1080p|720p|2160p|hdr|multi|sub|dub|vostfr|web-?dl|bluray|remux)\b""", RegexOption.IGNORECASE)
+        private val qualityRe = Regex("""\b(4k|uhd|fhd|hd|sd|hevc|x26[45]|h\.?26[45]|1080p|720p|2160p|hdr|multi|sub|dub|vostfr|web-?dl|bluray|remux)\b""", RegexOption.IGNORE_CASE)
         private val episodeRe = Regex("""\s+[Ss]\d{1,2}\s*[Ee]\d{1,3}.*$""")
 
         /** Provider names like "EN - The Batman (2022) [4K]" → "The Batman". */

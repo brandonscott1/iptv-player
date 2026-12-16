@@ -469,7 +469,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
 @Composable
 private fun EpisodeCard(ep: Episode, p: WatchProgress?, extra: TmdbEpisode?, fallbackImage: String?, width: Dp, onClick: () -> Unit) {
     // Providers often have no stills and titles like "Episode 3": fill both in from TMDB.
-    val title = if (extra?.name != null && Regex("""^(episode|ep\.?)\s*\d+$""", RegexOption.IGNORECASE).matches(ep.title)) extra.name else ep.title
+    val title = if (extra?.name != null && Regex("""^(episode|ep\.?)\s*\d+$""", RegexOption.IGNORE_CASE).matches(ep.title)) extra.name else ep.title
     val secs = ep.durationSecs ?: extra?.runtimeMins?.times(60)
     FocusCard(onClick = onClick, corner = 10.dp, style = FocusStyle.Lift, tint = G.Chip, modifier = Modifier.width(width).height(96.dp)) {
         AsyncImage(model = ep.image ?: extra?.still ?: fallbackImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
