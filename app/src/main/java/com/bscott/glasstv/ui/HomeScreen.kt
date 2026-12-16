@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -103,11 +104,11 @@ fun HomeScreen(nav: Navigator) {
                 Spacer(Modifier.width(16.dp))
                 Clock()
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
 
             FeaturedPanel(featured, cat, resumeLabel, onOpen = { featured?.let { nav.go(Route.SeriesInfo(it.key)) } })
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f).heightIn(min = 12.dp))
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 tiles.forEachIndexed { i, tile ->
@@ -116,26 +117,26 @@ fun HomeScreen(nav: Navigator) {
                         onFocus = { focusedTile = i },
                         focusRequester = tileRequesters[i],
                         corner = 14.dp,
-                        modifier = Modifier.weight(1f).height(60.dp),
+                        modifier = Modifier.weight(1f).height(52.dp),
                     ) {
                         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.height(5.dp))
+                            Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.height(3.dp))
                             T(tile.label, size = 12.sp, weight = FontWeight.Medium)
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
             if (continueList.isNotEmpty()) {
                 RailTitle("Continue Watching")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 5.dp)) {
                     items(continueList, key = { it.key }) { w -> ContinueCard(w) { openProgress(nav, cat, w) } }
                 }
             } else if (cat.series.isNotEmpty()) {
                 RailTitle("Series to start")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 5.dp)) {
                     items(cat.series.take(20), key = { it.key }) { s ->
                         ArtCard(s.backdrop ?: s.cover, s.name, listOfNotNull(s.year, s.genre).joinToString(" · "), null) {
                             nav.go(Route.SeriesInfo(s.key))
@@ -144,15 +145,15 @@ fun HomeScreen(nav: Navigator) {
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(2.dp))
             if (favChannels.isNotEmpty()) {
                 RailTitle(if (favourites.isEmpty()) "Channels – on now" else "Favourite channels – on now")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 5.dp)) {
                     items(favChannels, key = { it.key }) { ch ->
                         val (cur, _) = cat.nowNext(ch, now)
                         FocusCard(
                             onClick = { nav.go(Route.Live(ch.key, showList = false)) },
-                            modifier = Modifier.width(188.dp).height(48.dp),
+                            modifier = Modifier.width(188.dp).height(46.dp),
                         ) {
                             Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 LogoChip(ch.logo, ch.name, 32.dp)
@@ -190,17 +191,17 @@ private fun FeaturedPanel(item: SeriesItem?, cat: Catalogue, resumeLabel: String
         }
         return
     }
-    Column(Modifier.width(400.dp).glass(corner = 16.dp).padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 12.dp)) {
+    Column(Modifier.width(420.dp).glass(corner = 16.dp).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 11.dp)) {
         T("FEATURED SERIES", size = 10.sp, color = G.TextDim, weight = FontWeight.SemiBold)
-        T(item.name, size = 28.sp, weight = FontWeight.Bold)
+        T(item.name, size = 26.sp, weight = FontWeight.Bold)
         val meta = listOfNotNull(item.year, item.genre?.split(',')?.firstOrNull()?.trim(), item.rating?.let { "★ $it" }).joinToString("  ·  ")
         if (meta.isNotBlank()) T(meta, size = 12.sp, color = G.TextDim)
         item.plot?.let {
             Spacer(Modifier.height(3.dp))
             T(it, size = 12.sp, color = G.Text, maxLines = 2)
         }
-        Spacer(Modifier.height(9.dp))
-        FocusCard(onClick = onOpen, corner = 16.dp, focusedScale = 1.06f, tint = Color(0x33FFFFFF), modifier = Modifier.height(30.dp)) {
+        Spacer(Modifier.height(7.dp))
+        FocusCard(onClick = onOpen, corner = 16.dp, focusedScale = 1.06f, tint = Color(0x33FFFFFF), modifier = Modifier.height(28.dp)) {
             Row(Modifier.fillMaxHeight().padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
@@ -212,7 +213,7 @@ private fun FeaturedPanel(item: SeriesItem?, cat: Catalogue, resumeLabel: String
 
 @Composable
 fun RailTitle(text: String) {
-    T(text, size = 14.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
+    T(text, size = 14.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp, bottom = 1.dp))
 }
 
 @Composable
@@ -236,7 +237,7 @@ fun ArtCard(
     progress: Float?,
     right: String? = null,
     width: androidx.compose.ui.unit.Dp = 188.dp,
-    height: androidx.compose.ui.unit.Dp = 70.dp,
+    height: androidx.compose.ui.unit.Dp = 66.dp,
     onClick: () -> Unit,
 ) {
     FocusCard(onClick = onClick, modifier = Modifier.width(width).height(height)) {
