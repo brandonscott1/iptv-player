@@ -207,9 +207,6 @@ private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, 
                 T("$time${ch.number}  ${ch.name}", size = 13.sp, color = G.TextDim)
             }
             T(notice ?: p?.desc ?: "", size = 12.sp, color = if (notice != null) G.Accent else G.Text, maxLines = 2)
-            Spacer(Modifier.height(2.dp))
-            val live = p != null && p.start <= now && p.end > now
-            T(if (p == null || live) "OK  Watch" else "Starts ${hhmm(p.start)}", size = 11.sp, color = G.TextFaint)
         }
         if (ch != null) {
             Spacer(Modifier.width(16.dp))
