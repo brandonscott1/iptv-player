@@ -1,7 +1,14 @@
 package com.bscott.glasstv.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -53,9 +60,10 @@ private const val FROST_W = 320
 private const val FROST_H = 180
 
 @Composable
-fun FrostedBackdrop(url: String?, content: @Composable BoxScope.() -> Unit) {
+fun FrostedBackdrop(url: String?, scrims: List<Brush> = emptyList(), content: @Composable BoxScope.() -> Unit) {
     val frost = remember { FrostState() }
     val context = LocalContext.current
+    val density = LocalDensity.current
     LaunchedEffect(url) {
         frost.bitmap = null
         if (url.isNullOrBlank()) return@LaunchedEffect
@@ -68,12 +76,20 @@ fun FrostedBackdrop(url: String?, content: @Composable BoxScope.() -> Unit) {
         val result = context.imageLoader.execute(request) as? SuccessResult ?: return@LaunchedEffect
         val bmp = runCatching { result.drawable.toBitmap() }.getOrNull() ?: return@LaunchedEffect
         frost.bitmap = withContext(Dispatchers.Default) {
-            runCatching { Blur.cropAndBlur(bmp, FROST_W, FROST_H, radius = 7).asImageBitmap() }.getOrNull()
+            runCatching {
+                val blurred = Blur.cropAndBlur(bmp, FROST_W, FROST_H, radius = 7).asImageBitmap()
+                // Panels must frost what is actually behind them, scrims included.
+                CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(blurred), Size(FROST_W.toFloat(), FROST_H.toFloat())) {
+                    scrims.forEach { drawRect(it) }
+                }
+                blurred
+            }.getOrNull()
         }
     }
     CompositionLocalProvider(LocalFrost provides frost) {
         Box(Modifier.fillMaxSize().onSizeChanged { frost.size = it }) {
             AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            scrims.forEach { Box(Modifier.fillMaxSize().background(it)) }
             content()
         }
     }
@@ -118,7 +134,7 @@ object Blur {
             boxHorizontal(px, w, h, radius)
             boxVertical(px, w, h, radius)
         }
-        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
     }
 
     private fun boxHorizontal(p: IntArray, w: Int, h: Int, r: Int) {

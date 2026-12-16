@@ -121,10 +121,10 @@ fun PosterGridScreen(
 }
 
 @Composable
-fun CategoryChips(options: List<String>, selected: String, onSelect: (String) -> Unit) {
+fun CategoryChips(options: List<String>, selected: String, horizontalPadding: Dp = G.SafeH, onSelect: (String) -> Unit) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = G.SafeH, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 10.dp),
     ) {
         items(options.distinct(), key = { it }) { c ->
             FocusCard(onClick = { onSelect(c) }, corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp)) {
@@ -181,11 +181,11 @@ fun SeriesListScreen(nav: Navigator) {
 
 // ---------------------------------------------------------------- shared detail layout
 
-@Composable
-private fun DetailScrims() {
-    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF00B0D12), 0.45f to Color(0x990B0D12), 1f to Color(0x1A0B0D12))))
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x330B0D12), 0.6f to Color(0x660B0D12), 1f to Color(0xF20B0D12))))
-}
+private val detailScrims = listOf(
+    Brush.horizontalGradient(0f to Color(0xF00B0D12), 0.45f to Color(0x990B0D12), 1f to Color(0x1A0B0D12)),
+    Brush.verticalGradient(0f to Color(0x330B0D12), 0.6f to Color(0x660B0D12), 1f to Color(0xF20B0D12)),
+)
+private val posterOnlyScrims = detailScrims + androidx.compose.ui.graphics.SolidColor(Color(0xB30B0D12))
 
 @Composable
 fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, focusRequester: FocusRequester? = null, modifier: Modifier = Modifier) {
@@ -245,26 +245,29 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     }
 
     val wide = detail?.backdrop
-    FrostedBackdrop(wide ?: item.poster) {
-        DetailScrims()
-        if (wide == null && item.poster != null) {
+    val similar = remember(cat.movies, item.key) {
+        cat.movies.filter { it.key != item.key && it.category == item.category }.take(14)
+            .ifEmpty { cat.movies.filter { it.key != item.key }.take(14) }
+    }
+    val posterOnly = wide == null && item.poster != null
+    FrostedBackdrop(wide ?: item.poster, scrims = if (posterOnly) posterOnlyScrims else detailScrims) {
+        if (posterOnly) {
             // Only a portrait poster: keep it soft in the background and show it properly on the right.
-            Box(Modifier.fillMaxSize().background(Color(0xB30B0D12)))
             AsyncImage(
                 model = item.poster,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = G.SafeH + 24.dp)
-                    .height(330.dp)
+                    .align(Alignment.TopEnd)
+                    .padding(top = 92.dp, end = G.SafeH + 24.dp)
+                    .height(228.dp)
                     .aspectRatio(2f / 3f)
                     .clip(RoundedCornerShape(14.dp)),
             )
         }
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
             Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(22.dp))
             T(item.name, size = 34.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 560.dp))
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -274,9 +277,9 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                 if (item.sources.size > 1) OutlineBadge("${item.sources.size} providers")
             }
             Spacer(Modifier.height(10.dp))
-            T(detail?.plot ?: if (detail == null) "Loading details…" else "", size = 13.sp, maxLines = 4, modifier = Modifier.widthIn(max = 520.dp))
+            T(detail?.plot ?: if (detail == null) "Loading details…" else "", size = 13.sp, maxLines = 3, modifier = Modifier.widthIn(max = 520.dp))
             detail?.cast?.let { T("Cast: $it", size = 11.sp, color = G.TextFaint, maxLines = 1, modifier = Modifier.widthIn(max = 520.dp).padding(top = 6.dp)) }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 val resumable = progress != null && !progress.watched && progress.positionMs > 0
                 ActionButton(
@@ -288,6 +291,20 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
             if (progress != null && !progress.watched) {
                 Spacer(Modifier.height(12.dp))
                 ProgressLine(progress.fraction, Modifier.width(240.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            if (similar.isNotEmpty()) {
+                RailTitle("More like this")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    items(similar, key = { it.key }) { m ->
+                        FocusCard(onClick = { nav.go(Route.Film(m.key)) }, corner = 10.dp, modifier = Modifier.width(76.dp).height(114.dp)) {
+                            Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.Center) {
+                                T(m.name, size = 11.sp, color = G.TextDim, maxLines = 4)
+                            }
+                            AsyncImage(model = m.poster, contentDescription = m.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                }
             }
         }
     }
@@ -349,8 +366,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
         )
     }
 
-    FrostedBackdrop(detail?.backdrop ?: item.backdrop ?: item.cover) {
-        DetailScrims()
+    FrostedBackdrop(detail?.backdrop ?: item.backdrop ?: item.cover, scrims = detailScrims) {
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
             Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
             Spacer(Modifier.height(16.dp))

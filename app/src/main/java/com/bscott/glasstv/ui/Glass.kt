@@ -46,7 +46,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import com.bscott.glasstv.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -65,11 +69,13 @@ import java.util.Locale
  */
 object G {
     val Bg = Color(0xFF0B0D12)
-    val Glass = Color(0xA60F131B)          // ~65% dark tint
+    val Glass = Color(0x99101520)          // ~60% dark tint
     val GlassStrong = Color(0xD90C1017)    // panels over live video
     val GlassFocused = Color(0xCC1F2633)
     val Chip = Color(0xFF181C24)
-    val Edge = Color(0x1FFFFFFF)
+    val Edge = Color(0x24FFFFFF)
+    /** Liquid-glass rim: brighter on the top edge, fading towards the bottom. */
+    val Rim = Brush.verticalGradient(listOf(Color(0x59FFFFFF), Color(0x14FFFFFF), Color(0x0AFFFFFF)))
     val Text = Color(0xFFF5F7FA)
     val TextDim = Color(0xB8E6EAF0)
     val TextFaint = Color(0x80E6EAF0)
@@ -87,8 +93,8 @@ fun Modifier.glass(corner: Dp = 14.dp, tint: Color = G.Glass): Modifier {
         .clip(shape)
         .frost()
         .background(tint)
-        .background(Brush.verticalGradient(listOf(Color(0x14FFFFFF), Color.Transparent)))
-        .border(1.dp, G.Edge, shape)
+        .background(Brush.verticalGradient(listOf(Color(0x1FFFFFFF), Color(0x05FFFFFF), Color.Transparent)))
+        .border(1.dp, G.Rim, shape)
 }
 
 /** D-pad select → click (fires on key-up, only if key-down happened here), long-press, and Menu key. */
@@ -172,8 +178,8 @@ fun FocusCard(
             .clip(shape)
             .frost()
             .background(if (focused) focusedTint else tint)
-            .background(Brush.verticalGradient(listOf(Color(if (focused) 0x24FFFFFF else 0x12FFFFFF), Color.Transparent)))
-            .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else G.Edge, shape)
+            .background(Brush.verticalGradient(listOf(Color(if (focused) 0x2EFFFFFF else 0x1FFFFFFF), Color(0x05FFFFFF), Color.Transparent)))
+            .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier.border(1.dp, G.Rim, shape))
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
                 if (focused != it.isFocused) onFocusChange?.invoke(it.isFocused)
@@ -200,6 +206,8 @@ fun T(
         color = color,
         fontSize = size,
         fontWeight = weight,
+        fontFamily = Inter,
+        letterSpacing = if (size.value >= 22f) (-0.02).em else 0.em,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         lineHeight = size * 1.25f,
@@ -232,6 +240,13 @@ fun LogoChip(url: String?, name: String, size: Dp = 32.dp, modifier: Modifier = 
         }
     }
 }
+
+val Inter = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+)
 
 fun initials(name: String): String =
     name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "TV" }

@@ -88,7 +88,7 @@ fun TextInputDialog(
                 value = text,
                 onValueChange = { text = it },
                 singleLine = true,
-                textStyle = TextStyle(color = G.Text, fontSize = 16.sp),
+                textStyle = TextStyle(color = G.Text, fontSize = 16.sp, fontFamily = Inter),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboardType, imeAction = ImeAction.Done, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onDone = { onDone(text.trim()) }),

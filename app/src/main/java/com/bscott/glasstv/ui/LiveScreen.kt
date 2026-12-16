@@ -421,7 +421,6 @@ private fun ChannelRow(
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ch.quality?.let { Pill(it) }
-                    if (ch.sources.size > 1) Pill("${ch.sources.size} src")
                 }
                 if (ch.catchup && isFocused) Pill("Catch-up")
             }
@@ -477,10 +476,8 @@ private fun ChannelBanner(
             T(nowLine, size = 11.sp, color = G.TextDim)
             Row {
                 T(next?.let { "NEXT  ${hhmm(it.start)} · ${it.title}" } ?: "", size = 11.sp, color = G.TextDim, modifier = Modifier.weight(1f))
-                session?.current?.let { src ->
-                    val idx = session.index + 1
-                    val count = if (session.sources.size > 1) "  ($idx/${session.sources.size})" else ""
-                    T("via ${src.providerName}$count", size = 11.sp, color = G.TextFaint)
+                session?.current?.takeIf { session.index > 0 }?.let { src ->
+                    T("Backup source · ${src.providerName}", size = 11.sp, color = G.Accent)
                 }
             }
             Spacer(Modifier.height(4.dp))

@@ -129,8 +129,7 @@ fun ProfilesScreen(nav: Navigator) {
     }
 
     val art = cat.series.firstOrNull { it.backdrop != null }?.backdrop
-    FrostedBackdrop(art) {
-        Box(Modifier.fillMaxSize().background(Color(0xCC0B0D12)))
+    FrostedBackdrop(art, scrims = listOf(androidx.compose.ui.graphics.SolidColor(Color(0xCC0B0D12)))) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -159,7 +158,7 @@ fun ProfilesScreen(nav: Navigator) {
                 if (profiles.size < MAX_PROFILES) {
                     ProfileTile(title = "Add profile", onClick = { nav.go(Route.ProfileEdit(null)) }) {
                         Box(
-                            Modifier.size(96.dp).clip(RoundedCornerShape(23.dp)).background(Color(0x26FFFFFF)),
+                            Modifier.size(96.dp).clip(RoundedCornerShape(23.dp)).background(Color(0xFF262B35)),
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp)) }
                     }

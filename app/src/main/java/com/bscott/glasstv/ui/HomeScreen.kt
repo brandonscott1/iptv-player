@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
@@ -84,10 +86,11 @@ fun HomeScreen(nav: Navigator) {
     val tileRequesters = remember { List(tiles.size) { FocusRequester() } }
     LaunchedEffect(Unit) { requestFocusSafely(tileRequesters[focusedTile.coerceIn(0, tiles.lastIndex)]) }
 
-    // Hero artwork fills the screen (and frosts the glass panels); scrims keep text on dark ground.
-    FrostedBackdrop(featured?.backdrop ?: featured?.cover) {
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xE60B0D12), Color(0x660B0D12), Color.Transparent))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.32f to Color(0x400B0D12), 0.55f to Color(0xF00B0D12), 1f to G.Bg)))
+    val resumeLabel = continueList.firstOrNull { it.kind == "episode" && it.refKey == featured?.key }
+        ?.let { "Resume S${it.season}E${it.episode}" }
+
+    // Hero artwork in the top half, fading into solid dark so the rails sit on calm ground.
+    FrostedBackdrop(featured?.backdrop ?: featured?.cover, scrims = homeScrims) {
 
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -102,7 +105,7 @@ fun HomeScreen(nav: Navigator) {
             }
             Spacer(Modifier.height(12.dp))
 
-            FeaturedPanel(featured, cat, onOpen = { featured?.let { nav.go(Route.SeriesInfo(it.key)) } })
+            FeaturedPanel(featured, cat, resumeLabel, onOpen = { featured?.let { nav.go(Route.SeriesInfo(it.key)) } })
 
             Spacer(Modifier.weight(1f))
 
@@ -124,7 +127,7 @@ fun HomeScreen(nav: Navigator) {
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             if (continueList.isNotEmpty()) {
                 RailTitle("Continue Watching")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -174,21 +177,35 @@ fun HomeScreen(nav: Navigator) {
     }
 }
 
+private val homeScrims = listOf(
+    Brush.horizontalGradient(0f to Color(0xD90B0D12), 0.45f to Color(0x4D0B0D12), 1f to Color.Transparent),
+    Brush.verticalGradient(0f to Color(0x260B0D12), 0.30f to Color(0x330B0D12), 0.50f to Color(0xE60B0D12), 0.60f to G.Bg, 1f to G.Bg),
+)
+
 @Composable
-private fun FeaturedPanel(item: SeriesItem?, cat: Catalogue, onOpen: () -> Unit) {
+private fun FeaturedPanel(item: SeriesItem?, cat: Catalogue, resumeLabel: String?, onOpen: () -> Unit) {
     if (item == null) {
-        Box(Modifier.glass(corner = 14.dp).padding(horizontal = 16.dp, vertical = 12.dp).widthIn(max = 260.dp)) {
-            T(if (cat.loading) "Loading your library…" else "Welcome", size = 22.sp, weight = FontWeight.SemiBold)
+        Box(Modifier.glass(corner = 16.dp).padding(horizontal = 16.dp, vertical = 12.dp).widthIn(max = 300.dp)) {
+            T(if (cat.loading) "Loading your library…" else "Welcome", size = 24.sp, weight = FontWeight.SemiBold)
         }
         return
     }
-    FocusCard(onClick = onOpen, focusedScale = 1.03f, corner = 14.dp, modifier = Modifier.widthIn(min = 200.dp, max = 300.dp)) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-            T("FEATURED SERIES", size = 10.sp, color = G.TextDim, weight = FontWeight.Medium)
-            T(item.name, size = 26.sp, weight = FontWeight.SemiBold)
-            val meta = listOfNotNull(item.year, item.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ")
-            if (meta.isNotBlank()) T(meta, size = 12.sp, color = G.TextDim)
-            item.plot?.let { T(it, size = 12.sp, color = G.Text, maxLines = 1) }
+    Column(Modifier.width(400.dp).glass(corner = 16.dp).padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 12.dp)) {
+        T("FEATURED SERIES", size = 10.sp, color = G.TextDim, weight = FontWeight.SemiBold)
+        T(item.name, size = 28.sp, weight = FontWeight.Bold)
+        val meta = listOfNotNull(item.year, item.genre?.split(',')?.firstOrNull()?.trim(), item.rating?.let { "★ $it" }).joinToString("  ·  ")
+        if (meta.isNotBlank()) T(meta, size = 12.sp, color = G.TextDim)
+        item.plot?.let {
+            Spacer(Modifier.height(3.dp))
+            T(it, size = 12.sp, color = G.Text, maxLines = 2)
+        }
+        Spacer(Modifier.height(9.dp))
+        FocusCard(onClick = onOpen, corner = 16.dp, focusedScale = 1.06f, tint = Color(0x33FFFFFF), modifier = Modifier.height(30.dp)) {
+            Row(Modifier.fillMaxHeight().padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                T(resumeLabel ?: "Watch now", size = 12.sp, weight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -219,21 +236,23 @@ fun ArtCard(
     progress: Float?,
     right: String? = null,
     width: androidx.compose.ui.unit.Dp = 188.dp,
-    height: androidx.compose.ui.unit.Dp = 62.dp,
+    height: androidx.compose.ui.unit.Dp = 70.dp,
     onClick: () -> Unit,
 ) {
     FocusCard(onClick = onClick, modifier = Modifier.width(width).height(height)) {
         AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color(0x660B0D12), 1f to Color(0xE60B0D12))))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 9.dp, vertical = 6.dp)) {
             T(title, size = 12.sp, weight = FontWeight.SemiBold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                T(meta, size = 10.sp, color = G.TextDim, modifier = Modifier.weight(1f))
-                if (right != null) T(right, size = 10.sp, color = G.TextDim)
-            }
-            if (progress != null) {
-                Spacer(Modifier.height(3.dp))
-                ProgressLine(progress, Modifier.fillMaxWidth())
+            if (meta.isNotBlank()) T(meta, size = 10.sp, color = G.TextDim)
+            if (progress != null || right != null) {
+                Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (progress != null) ProgressLine(progress, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                    if (right != null) {
+                        Spacer(Modifier.width(7.dp))
+                        T(right, size = 10.sp, color = G.TextDim)
+                    }
+                }
             }
         }
     }

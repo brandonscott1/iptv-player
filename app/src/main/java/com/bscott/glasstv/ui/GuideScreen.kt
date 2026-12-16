@@ -62,7 +62,15 @@ fun GuideScreen(nav: Navigator) {
     val repo = GlassApp.repo
     val cat by repo.catalogue.collectAsState()
     val now = rememberNow()
-    val channels = cat.channels
+    val favourites by repo.store.favourites.collectAsState()
+    var group by rememberSaveable { mutableStateOf("All") }
+    val channels = remember(cat.channels, group, favourites) {
+        when (group) {
+            "All" -> cat.channels
+            "Favourites" -> cat.channels.filter { it.key in favourites }
+            else -> cat.channels.filter { it.group == group }
+        }
+    }
 
     var windowStart by rememberSaveable { mutableLongStateOf(floorHalfHour(System.currentTimeMillis())) }
     val windowEnd = windowStart + WINDOW
@@ -109,10 +117,22 @@ fun GuideScreen(nav: Navigator) {
 
         DetailsPanel(selected, notice, now)
 
-        Spacer(Modifier.height(12.dp))
+        CategoryChips(
+            listOf("All", "Favourites") + cat.channelGroups.filter { it != "All" && it != "Favourites" },
+            group,
+            horizontalPadding = 0.dp,
+        ) { group = it }
 
         if (channels.isEmpty()) {
-            T(if (cat.loading) "Loading channels…" else "No channels. Add a provider in Settings.", size = 14.sp, color = G.TextDim)
+            T(
+                when {
+                    cat.loading -> "Loading channels…"
+                    cat.channels.isEmpty() -> "No channels. Add a provider in Settings."
+                    group == "Favourites" -> "No favourites yet. Press ☰ on a channel in Live TV to add it."
+                    else -> "No channels in $group."
+                },
+                size = 14.sp, color = G.TextDim,
+            )
             return@Column
         }
         if (cat.epg.isEmpty()) {
@@ -130,7 +150,9 @@ fun GuideScreen(nav: Navigator) {
                 Box(Modifier.fillMaxWidth().height(24.dp)) {
                     for (i in 0 until 5) {
                         val t = windowStart + i * HALF_HOUR
-                        T(hhmm(t), size = 12.sp, color = G.TextDim, modifier = Modifier.offset(x = channelCol + x(t) + 4.dp, y = 5.dp))
+                        // Hide a label the red "now" marker would cover.
+                        val coveredByNow = now in windowStart until windowEnd && kotlin.math.abs((x(t) - x(now)).value) < 44f && x(now) >= x(t)
+                        if (!coveredByNow) T(hhmm(t), size = 12.sp, color = G.TextDim, modifier = Modifier.offset(x = channelCol + x(t) + 4.dp, y = 5.dp))
                         Box(Modifier.offset(x = channelCol + x(t), y = 16.dp).width(1.dp).height(8.dp).background(G.Edge))
                     }
                 }
@@ -177,13 +199,13 @@ fun GuideScreen(nav: Navigator) {
 @Composable
 private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, now: Long) {
     Row(
-        Modifier.fillMaxWidth().height(104.dp).glass(corner = 16.dp, tint = G.Glass).padding(horizontal = 18.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().height(94.dp).glass(corner = 16.dp, tint = G.Glass).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val ch = selected?.first
         val p = selected?.second
         Column(Modifier.weight(1f)) {
-            T(p?.title ?: ch?.name ?: "Guide", size = 26.sp, weight = FontWeight.SemiBold)
+            T(p?.title ?: ch?.name ?: "Guide", size = 24.sp, weight = FontWeight.Bold)
             if (ch != null) {
                 val time = p?.let { "${hhmm(it.start)} – ${hhmm(it.end)}  ·  " } ?: ""
                 T("$time${ch.number}  ${ch.name}", size = 13.sp, color = G.TextDim)
@@ -195,7 +217,7 @@ private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, 
         }
         if (ch != null) {
             Spacer(Modifier.width(16.dp))
-            LogoChip(ch.logo, ch.name, 72.dp)
+            LogoChip(ch.logo, ch.name, 64.dp)
         }
     }
 }
