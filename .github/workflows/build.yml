@@ -19,13 +19,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest --tests 'com.bscott.glasstv.ParsersTest'
+      - name: Cache screenshot artwork and Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/test/resources/art/real
+            ~/.m2/repository/org/robolectric
+          key: shots-${{ hashFiles('tools/fetch_preview_art.py') }}-robolectric-4.14.1
       - name: Fetch Creative Commons artwork for screenshots
         continue-on-error: true
-        run: python3 tools/fetch_preview_art.py app/src/test/resources/art/real
+        run: |
+          if [ -f app/src/test/resources/art/real/manifest.json ] && [ "$(python3 -c 'import json;print(len(json.load(open("app/src/test/resources/art/real/manifest.json"))))')" -ge 20 ]; then
+            echo "Using cached artwork"; cat app/src/test/resources/art/real/manifest.json
+          else
+            python3 tools/fetch_preview_art.py app/src/test/resources/art/real
+          fi
       - name: Screenshots
         id: shots
         continue-on-error: true
-        run: ./gradlew --no-daemon recordRoborazziDebug --tests 'com.bscott.glasstv.ScreenshotTest'
+        run: |
+          ./gradlew --no-daemon recordRoborazziDebug --tests 'com.bscott.glasstv.ScreenshotTest' || \
+            (echo "Retrying once (Maven Central can rate-limit Robolectric's jar download)"; sleep 30; \
+             ./gradlew --no-daemon recordRoborazziDebug --tests 'com.bscott.glasstv.ScreenshotTest')
       - name: Build APK
         run: ./gradlew --no-daemon assembleDebug
       - name: Rename APK

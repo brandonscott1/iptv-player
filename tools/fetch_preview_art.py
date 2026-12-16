@@ -13,6 +13,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -56,7 +58,7 @@ BANNED = re.compile(
     r"presentation|speech|portrait of|award|booth|stand|diagram|map|chart|wikipedia|commons|blender[ _-]?2\.|"
     r"blender[ _-]?[34]\.|splash|screencast|tutorial|render ?farm|\.svg|\.gif|\.tif|"
     r"img[p_ ]?\d|\bdscn?\d|\bp\d{6,}|_mg_|\bpict\d|cover thumbnail|title card|credits|"
-    r"popcorn|blu-?ray|blender open movie - |dvd|box ?set|concept|sketch|turnaround|model ?sheet|\bwip\b|storyboard",
+    r"popcorn|blu-?ray|blender open movie - |screenshot blender|blender screenshot|graph|plotbitrate|bitrate|dvd|box ?set|concept|sketch|turnaround|model ?sheet|\bwip\b|storyboard",
     re.IGNORECASE,
 )
 
@@ -71,9 +73,7 @@ def search(query, limit=40):
         "gsrnamespace": "6", "gsrsearch": f"{query} filetype:bitmap", "gsrlimit": str(limit),
         "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": "1600",
     }
-    req = urllib.request.Request(API + "?" + urllib.parse.urlencode(params), headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=40) as r:
-        data = json.load(r)
+    data = json.loads(get(API + "?" + urllib.parse.urlencode(params)))
     pages = sorted(data.get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
     out = []
     for p in pages:
@@ -99,10 +99,25 @@ def search(query, limit=40):
     return out
 
 
+def get(url):
+    """GET with polite pacing and retries (Wikimedia rate-limits bursts)."""
+    for attempt in range(5):
+        time.sleep(1.0 + attempt * 4)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504):
+                raise
+            print(f"  HTTP {e.code}, retrying")
+    raise RuntimeError("gave up after retries: " + url)
+
+
 def download(url, path):
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
-        f.write(r.read())
+    data = get(url)
+    with open(path, "wb") as f:
+        f.write(data)
 
 
 def main():
