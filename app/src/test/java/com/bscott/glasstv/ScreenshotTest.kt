@@ -213,11 +213,6 @@ class ScreenshotTest {
                 "Animation, Comedy", "2016", "7.3", "Kids", 10, null, camEps,
             ),
             SeriesItem(
-                "s:agent327", "p2", "Agent 327", poster("agent327", "news"), wide("agent327", "news"),
-                "Secret agent Hendrik IJzerbroot goes undercover in a barbershop that is not what it seems.",
-                "Action, Comedy", "2017", "7.6", "Action", 9, null, agentEps,
-            ),
-            SeriesItem(
                 "s:cosmoslaundromat", "p2", "Cosmos Laundromat", poster("cosmos", "whale"), wide("cosmos", "whale", 2),
                 "A weary sheep on a barren island is offered any life he wants, one cycle at a time.",
                 "Drama, Fantasy", "2015", "7.1", "Drama", 8, null, emptyList(),
@@ -242,7 +237,7 @@ class ScreenshotTest {
             store.saveProgress(WatchProgress("s:caminandes:1:$e", "episode", "Caminandes", "S1 E$e", null, secs * 1000L, secs * 1000L, now - 100_000L + e, "s:caminandes", 1, e))
         }
         store.saveProgress(WatchProgress("m:${ChannelMatcher.vodKey("Sprite Fright", "2021")}", "movie", "Sprite Fright", "2021 · Comedy horror", wide("sprite", "ep2"), 3 * 60_000L, 10 * 60_000L, now - 40_000L, ChannelMatcher.vodKey("Sprite Fright", "2021")))
-        store.saveProgress(WatchProgress("s:agent327:1:1", "episode", "Agent 327", "S1 E1 · Operation Barbershop", wide("agent327", "news"), 70_000L, 230_000L, now - 30_000L, "s:agent327", 1, 1))
+        store.saveProgress(WatchProgress("m:${ChannelMatcher.vodKey("Spring", "2019")}", "movie", "Spring", "2019 · Fantasy", wide("spring", "cw3"), 2 * 60_000L, 8 * 60_000L, now - 30_000L, ChannelMatcher.vodKey("Spring", "2019")))
         store.saveProgress(WatchProgress("m:${ChannelMatcher.vodKey("Sintel", "2010")}", "movie", "Sintel", "2010 · Fantasy", wide("sintel", "cw0"), 9 * 60_000L, 15 * 60_000L, now - 20_000L, ChannelMatcher.vodKey("Sintel", "2010")))
         store.saveProgress(WatchProgress("s:caminandes:1:3", "episode", "Caminandes", "S1 E3 · Llamigos", wide("caminandes", "cw0", 2), 60_000L, 150_000L, now - 10_000L, "s:caminandes", 1, 3))
     }

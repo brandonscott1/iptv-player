@@ -257,7 +257,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
             )
         }
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
-            Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
+            Row { Spacer(Modifier.weight(1f)); Clock() }
             Spacer(Modifier.height(22.dp))
             T(item.name, size = 34.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 560.dp))
             Spacer(Modifier.height(6.dp))
@@ -359,7 +359,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
 
     FrostedBackdrop(detail?.backdrop ?: item.backdrop ?: item.cover, scrims = detailScrims) {
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
-            Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
+            Row { Spacer(Modifier.weight(1f)); Clock() }
             Spacer(Modifier.height(16.dp))
             T(item.name, size = 34.sp, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.widthIn(max = 600.dp))
             Spacer(Modifier.height(4.dp))

@@ -58,7 +58,7 @@ BANNED = re.compile(
     r"presentation|speech|portrait of|award|booth|stand|diagram|map|chart|wikipedia|commons|blender[ _-]?2\.|"
     r"blender[ _-]?[34]\.|splash|screencast|tutorial|render ?farm|\.svg|\.gif|\.tif|"
     r"img[p_ ]?\d|\bdscn?\d|\bp\d{6,}|_mg_|\bpict\d|cover thumbnail|title card|credits|"
-    r"popcorn|blu-?ray|blender open movie - |screenshot blender|blender screenshot|graph|plotbitrate|bitrate|dvd|box ?set|concept|sketch|turnaround|model ?sheet|\bwip\b|storyboard",
+    r"popcorn|blu-?ray|blender open movie - |screenshot blender|blender screenshot|graph|plotbitrate|bitrate|\bmpv\b|playing|dvd|box ?set|concept|sketch|turnaround|model ?sheet|\bwip\b|storyboard",
     re.IGNORECASE,
 )
 
