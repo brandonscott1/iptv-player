@@ -68,10 +68,28 @@ class ScreenshotTest {
         "logo101", "logo102", "logo103", "logo104", "logo105", "logo106", "logo107", "logo108",
     )
 
-    private fun drawable(name: String): Drawable {
+    /** Real Creative Commons artwork downloaded by CI (see tools/fetch_preview_art.py). */
+    private val real: Set<String> by lazy {
+        val stream = javaClass.classLoader!!.getResourceAsStream("art/real/manifest.json") ?: return@lazy emptySet()
+        val json = org.json.JSONObject(stream.bufferedReader().readText())
+        json.keys().asSequence().toSet()
+    }
+
+    /** Real artwork for [slot] when available, otherwise a bundled fallback image. */
+    private fun img(slot: String, fallback: String): String = if (slot in real) "art://real/$slot" else "art://$fallback"
+
+    /** First available of the slot's stills, then its poster. */
+    private fun wide(film: String, fallback: String, n: Int = 1): String =
+        listOf("${film}_$n", "${film}_1", "${film}_2").firstOrNull { it in real }?.let { "art://real/$it" } ?: "art://$fallback"
+
+    private fun poster(film: String, fallback: String): String =
+        if ("${film}_poster" in real) "art://real/${film}_poster" else wide(film, fallback)
+
+    private fun drawable(model: String): Drawable {
         val ctx = RuntimeEnvironment.getApplication()
-        val stream = javaClass.classLoader!!.getResourceAsStream("art/$name.jpg")
-            ?: javaClass.classLoader!!.getResourceAsStream("art/$name.png")
+        val path = model.removePrefix("art://")
+        val stream = javaClass.classLoader!!.getResourceAsStream("art/$path.jpg")
+            ?: javaClass.classLoader!!.getResourceAsStream("art/$path.png")
             ?: return ColorDrawable(0xFF1A2030.toInt())
         return BitmapDrawable(ctx.resources, stream.use { BitmapFactory.decodeStream(it) })
     }
@@ -79,10 +97,13 @@ class ScreenshotTest {
     @Before
     fun setUp() {
         PreviewMode.enabled = true
-        PreviewMode.video = "art://football"
+        PreviewMode.video = wide("sintel", "football", 2)
         val ctx = RuntimeEnvironment.getApplication()
         val engine = FakeImageLoaderEngine.Builder()
-            .apply { art.forEach { intercept("art://$it", drawable(it)) } }
+            .apply {
+                art.forEach { intercept("art://$it", drawable("art://$it")) }
+                real.forEach { intercept("art://real/$it", drawable("art://real/$it")) }
+            }
             .default(ColorDrawable(0xFF1A2030.toInt()))
             .build()
         Coil.setImageLoader(
@@ -104,8 +125,8 @@ class ScreenshotTest {
         )
         store.saveProfile(store.active.value.copy(name = "Brandon"))
         repo.setCatalogueForPreview(catalogue())
-        store.lastChannelKey = key("ARENA 01")
-        listOf("ARENA 01", "LUMA ONE", "WILDFRAME", "NORTHLINE", "SOLSTICE").forEach { store.toggleFavourite(key(it)) }
+        store.lastChannelKey = key("OPEN CINEMA")
+        listOf("OPEN CINEMA", "ARENA 01", "LUMA ONE", "WILDFRAME", "NORTHLINE", "SOLSTICE").forEach { store.toggleFavourite(key(it)) }
         seedProgress()
     }
 
@@ -121,71 +142,83 @@ class ScreenshotTest {
         val b = { n: Int -> StreamSource("p2", "Provider B", "http://b/live/$n.ts", "") }
         data class Ch(val n: Int, val name: String, val group: String, val q: String?, val catchup: Boolean, val backup: Boolean, val shows: List<Triple<Int, Int, String>>)
         val defs = listOf(
+            Ch(100, "OPEN CINEMA", "Films", "4K", true, true, listOf(Triple(-20, 30, "Sintel"), Triple(30, 45, "Coffee Run"), Triple(45, 100, "Spring"), Triple(100, 160, "Elephants Dream"))),
             Ch(101, "LUMA ONE", "News", "4K", true, true, listOf(Triple(-30, 0, "Evening Briefing"), Triple(0, 60, "The Evening Edit"), Triple(60, 150, "Parallel Lives"))),
             Ch(102, "NORTHLINE", "Entertainment", "HD", true, false, listOf(Triple(-30, 0, "City Stories"), Triple(0, 60, "City After Dark"), Triple(60, 150, "Night Shift"))),
             Ch(103, "ARENA 01", "Sports", "HD", true, true, listOf(Triple(-30, 45, "Westhaven v Eastborough"), Triple(45, 90, "The Final Whistle"), Triple(90, 180, "Sport Tonight"))),
             Ch(104, "WILDFRAME", "Documentaries", "4K", true, true, listOf(Triple(-30, 0, "Coastal Trails"), Triple(0, 60, "Wild Atlantic"), Triple(60, 150, "The Deep"))),
-            Ch(105, "LITTLE ORBIT", "Kids", "HD", true, false, listOf(Triple(-30, 0, "Starlight Club"), Triple(0, 30, "Moonbase Makers"), Triple(30, 60, "Little Explorers"), Triple(60, 150, "Dreamscape"))),
+            Ch(105, "LITTLE ORBIT", "Kids", "HD", true, false, listOf(Triple(-30, 0, "Caminandes"), Triple(0, 30, "Big Buck Bunny"), Triple(30, 60, "Little Explorers"), Triple(60, 150, "Dreamscape"))),
             Ch(106, "VELOCITY", "Sports", "HD", false, true, listOf(Triple(-30, 0, "Grid Report"), Triple(0, 60, "Night Circuit"), Triple(60, 150, "Race Review"))),
             Ch(107, "SOLSTICE", "Entertainment", "HD", true, false, listOf(Triple(-30, 0, "Golden Hour"), Triple(0, 60, "Sunset Sessions"), Triple(60, 150, "Afterglow"))),
             Ch(108, "PULSE 24", "Music", "HD", true, true, listOf(Triple(-30, 0, "Music Brief"), Triple(0, 60, "The Late Mix"), Triple(60, 150, "Night Tracks"))),
             Ch(109, "HARBOUR TV", "UK", null, false, false, listOf(Triple(-30, 30, "Harbour Lights"), Triple(30, 120, "Coast Watch"))),
-            Ch(110, "CINEMAX ONE", "Films", "FHD", false, true, listOf(Triple(-60, 40, "Meridian"), Triple(40, 160, "Open Water"))),
             Ch(111, "GLOBE NEWS", "News", "HD", false, false, listOf(Triple(-30, 30, "World Tonight"), Triple(30, 90, "Business Hour"))),
             Ch(112, "TRACKSIDE", "Sports", "HD", false, true, listOf(Triple(-15, 75, "Motor Weekly"), Triple(75, 165, "Pit Lane"))),
         )
         val channels = defs.map { d ->
             Channel(
                 key = key(d.name), number = d.n, name = d.name,
-                logo = if (d.n <= 108) "art://logo${d.n}" else null,
+                logo = if (d.n in 101..108) "art://logo${d.n}" else null,
                 group = d.group, epgIds = emptyList(),
                 sources = if (d.backup) listOf(a(d.n), b(d.n)) else listOf(a(d.n)),
                 quality = d.q, catchup = d.catchup,
             )
         }
+        val descs = mapOf(
+            "Sintel" to "A lone traveller crosses a frozen wilderness in search of the young dragon she once raised.",
+            "Westhaven v Eastborough" to "Live from Westhaven Park. National Premier League.",
+        )
         val epg = defs.associate { d ->
-            key(d.name) to d.shows.map { (s, e, t) ->
-                Programme(at(s), at(e), t, if (t == "Westhaven v Eastborough") "Live from Westhaven Park. National Premier League." else "$t on ${d.name}.")
-            }
+            key(d.name) to d.shows.map { (s, e, t) -> Programme(at(s), at(e), t, descs[t] ?: "$t on ${d.name}.") }
         }
 
+        data class Film(val slot: String, val name: String, val year: String, val genre: String, val rating: String, val fallback: String, val plot: String)
         val films = listOf(
-            Triple("Meridian", "art://cw1", "2025"), Triple("Open Water", "art://cw2", "2024"), Triple("Beyond the Ridge", "art://cw3", "2026"),
-            Triple("Night Circuit", "art://racing", "2023"), Triple("The Deep", "art://whale", "2025"), Triple("The Final Whistle", "art://football", "2024"),
-            Triple("Low Tide", "art://ep1", "2022"), Triple("The Signal", "art://ep2", "2025"), Triple("Coast Road", "art://ep3", "2026"),
-            Triple("Anchor Desk", "art://news", "2023"), Triple("Silent Harbour", "art://ep0", "2026"), Triple("Grid Report", "art://racing", "2021"),
-            Triple("Wild Atlantic", "art://whale", "2024"), Triple("Last Orders", null, "2020"),
+            Film("sintel", "Sintel", "2010", "Fantasy", "7.4", "cw0", "A lone traveller crosses a frozen wilderness in search of the young dragon she once raised, and learns what the search has cost her."),
+            Film("spring", "Spring", "2019", "Fantasy", "7.2", "cw3", "A shepherd girl and her dog face ancient spirits to bring spring back to the mountains."),
+            Film("sprite", "Sprite Fright", "2021", "Comedy horror", "7.0", "ep2", "A weekend in the woods goes badly wrong when a group of teenagers upsets the locals."),
+            Film("bbb", "Big Buck Bunny", "2008", "Comedy", "6.5", "cw1", "A gentle giant of a rabbit takes his comic revenge on three bullying rodents."),
+            Film("ed", "Elephants Dream", "2006", "Sci-fi", "6.1", "ep1", "Two men wander a vast, shifting machine that seems to have a mind of its own."),
+            Film("coffee", "Coffee Run", "2020", "Animation", "6.8", "cw2", "One young woman's coffee run becomes a race through her own memories."),
+            Film("charge", "Charge", "2022", "Action", "6.9", "racing", "A tense standoff over the last working power source in a frozen industrial wasteland."),
+            Film("cosmos", "Cosmos Laundromat", "2015", "Drama", "7.1", "whale", "A weary sheep on a barren island meets a salesman who promises him any life he wants."),
         )
-        val movies = films.mapIndexed { i, (name, img, year) ->
+        val movies = films.mapIndexed { i, f ->
             VodItem(
-                key = ChannelMatcher.vodKey(name, year), providerId = "p2", name = name, poster = img,
-                category = listOf("Drama", "Thriller", "Documentary", "Action")[i % 4], rating = listOf("7.4", "6.9", "8.1", null)[i % 4],
-                year = year, added = 1000L - i, streamId = null,
-                sources = if (i % 3 == 0) listOf(StreamSource("p2", "Provider B", "http://b/m/$i.mp4", ""), StreamSource("p1", "Provider A", "http://a/m/$i.mp4", "")) else listOf(StreamSource("p2", "Provider B", "http://b/m/$i.mp4", "")),
+                key = ChannelMatcher.vodKey(f.name, f.year), providerId = "p2", name = f.name,
+                poster = poster(f.slot, f.fallback),
+                category = f.genre.split(' ').first().replaceFirstChar { it.uppercase() }, rating = f.rating,
+                year = f.year, added = 1000L - i, streamId = null,
+                sources = listOf(StreamSource("p2", "Provider B", "http://b/m/$i.mp4", ""), StreamSource("p1", "Provider A", "http://a/m/$i.mp4", "")),
+                backdrop = wide(f.slot, f.fallback),
+                plot = f.plot,
             )
         }
 
-        val titlesS2 = listOf("The Return" to 48, "Low Tide" to 51, "The Signal" to 46, "A Line in the Water" to 52, "Undertow" to 49, "Breakwater" to 50, "Fog Bank" to 47, "The Last Light" to 58)
-        val titlesS1 = listOf("Homecoming", "Salt", "The Keeper", "Night Ferry", "Driftwood", "The Inquest", "Spring Tide", "Beacon")
-        val eps = titlesS1.mapIndexed { i, t ->
-            Episode("s:thelastlight:1:${i + 1}", 1, i + 1, t, 2880 + i * 60, "art://ep${i % 4}", null, StreamSource("p2", "Provider B", "http://b/s/1$i.mp4", ""))
-        } + titlesS2.mapIndexed { i, (t, m) ->
-            Episode("s:thelastlight:2:${i + 1}", 2, i + 1, t, m * 60, "art://ep${i % 4}", null, StreamSource("p2", "Provider B", "http://b/s/2$i.mp4", ""))
+        val cam = listOf("Llama Drama" to 90, "Gran Dillama" to 150, "Llamigos" to 150)
+        val camEps = cam.mapIndexed { i, (t, secs) ->
+            Episode("s:caminandes:1:${i + 1}", 1, i + 1, t, secs, wide("caminandes", "ep${i % 4}", (i % 2) + 1), null, StreamSource("p2", "Provider B", "http://b/s/c$i.mp4", ""))
         }
-        val lastLight = SeriesItem(
-            key = "s:thelastlight", providerId = "p2", name = "The Last Light",
-            cover = "art://ep0", backdrop = "art://lighthouse",
-            plot = "A missing boat. A town that will not talk. Detective Mara Vale returns to the coast she thought she had left behind.",
-            genre = "Mystery, Drama", year = "2026", rating = "8.4", category = "Drama", added = 10, seriesId = null, m3uEpisodes = eps,
+        val agentEps = listOf("Operation Barbershop").mapIndexed { i, t ->
+            Episode("s:agent327:1:${i + 1}", 1, i + 1, t, 230, wide("agent327", "ep${i % 4}", i + 1), null, StreamSource("p2", "Provider B", "http://b/s/a$i.mp4", ""))
+        }
+        val series = listOf(
+            SeriesItem(
+                "s:caminandes", "p2", "Caminandes", poster("caminandes", "ep0"), wide("caminandes", "lighthouse"),
+                "Koro the llama keeps finding new ways to get into trouble on the plains of Patagonia.",
+                "Animation, Comedy", "2016", "7.3", "Kids", 10, null, camEps,
+            ),
+            SeriesItem(
+                "s:agent327", "p2", "Agent 327", poster("agent327", "news"), wide("agent327", "news"),
+                "Secret agent Hendrik IJzerbroot goes undercover in a barbershop that is not what it seems.",
+                "Action, Comedy", "2017", "7.6", "Action", 9, null, agentEps,
+            ),
+            SeriesItem(
+                "s:cosmoslaundromat", "p2", "Cosmos Laundromat", poster("cosmos", "whale"), wide("cosmos", "whale", 2),
+                "A weary sheep on a barren island is offered any life he wants, one cycle at a time.",
+                "Drama, Fantasy", "2015", "7.1", "Drama", 8, null, emptyList(),
+            ),
         )
-        val otherSeries = listOf(
-            Triple("Silent Harbour", "art://ep2", "Crime"), Triple("Open Water", "art://cw2", "Adventure"), Triple("Beyond the Ridge", "art://cw3", "Drama"),
-            Triple("Grid Life", "art://racing", "Sport"), Triple("Blue Planet Deep", "art://whale", "Documentary"), Triple("The Newsroom Hour", "art://news", "Drama"),
-            Triple("Matchday", "art://football", "Sport"), Triple("Cliffside", "art://ep1", "Mystery"),
-        ).mapIndexed { i, (n, img, g) ->
-            SeriesItem("s:" + ChannelMatcher.normalize(n), "p2", n, img, img, "$n — a GlassTV preview series.", g, (2020 + i).toString(), null, g, 5L - i, null, emptyList())
-        }
-        val series = listOf(lastLight) + otherSeries
 
         return Catalogue(
             channels = channels,
@@ -201,14 +234,13 @@ class ScreenshotTest {
     private fun seedProgress() {
         val store = GlassApp.repo.store
         val now = System.currentTimeMillis()
-        // Watched S2E1–E3, S2E4 at 45%.
-        listOf(1 to 48, 2 to 51, 3 to 46).forEach { (e, m) ->
-            store.saveProgress(WatchProgress("s:thelastlight:2:$e", "episode", "The Last Light", "S2 E$e", "art://ep${e - 1}", m * 60_000L, m * 60_000L, now - 100_000L + e, "s:thelastlight", 2, e))
+        listOf(1 to 90, 2 to 150).forEach { (e, secs) ->
+            store.saveProgress(WatchProgress("s:caminandes:1:$e", "episode", "Caminandes", "S1 E$e", null, secs * 1000L, secs * 1000L, now - 100_000L + e, "s:caminandes", 1, e))
         }
-        store.saveProgress(WatchProgress("m:${ChannelMatcher.vodKey("Beyond the Ridge", "2026")}", "movie", "Beyond the Ridge", "2026 · Drama", "art://cw3", 70 * 60_000L, 96 * 60_000L, now - 40_000L, ChannelMatcher.vodKey("Beyond the Ridge", "2026")))
-        store.saveProgress(WatchProgress("e:openwater:1:2", "episode", "Open Water", "S1 E2 · Deep Current", "art://cw2", 16 * 60_000L, 50 * 60_000L, now - 30_000L, "s:openwater", 1, 2))
-        store.saveProgress(WatchProgress("m:${ChannelMatcher.vodKey("Meridian", "2025")}", "movie", "Meridian", "S1 E5 · Fault Lines", "art://cw1", 40 * 60_000L, 88 * 60_000L, now - 20_000L, ChannelMatcher.vodKey("Meridian", "2025")))
-        store.saveProgress(WatchProgress("s:thelastlight:2:4", "episode", "The Last Light", "S2 E4 · A Line in the Water", "art://cw0", (52 * 60_000L * 0.45).toLong(), 52 * 60_000L, now - 10_000L, "s:thelastlight", 2, 4))
+        store.saveProgress(WatchProgress("m:${ChannelMatcher.vodKey("Sprite Fright", "2021")}", "movie", "Sprite Fright", "2021 · Comedy horror", wide("sprite", "ep2"), 3 * 60_000L, 10 * 60_000L, now - 40_000L, ChannelMatcher.vodKey("Sprite Fright", "2021")))
+        store.saveProgress(WatchProgress("s:agent327:1:1", "episode", "Agent 327", "S1 E1 · Operation Barbershop", wide("agent327", "news"), 70_000L, 230_000L, now - 30_000L, "s:agent327", 1, 1))
+        store.saveProgress(WatchProgress("m:${ChannelMatcher.vodKey("Sintel", "2010")}", "movie", "Sintel", "2010 · Fantasy", wide("sintel", "cw0"), 9 * 60_000L, 15 * 60_000L, now - 20_000L, ChannelMatcher.vodKey("Sintel", "2010")))
+        store.saveProgress(WatchProgress("s:caminandes:1:3", "episode", "Caminandes", "S1 E3 · Llamigos", wide("caminandes", "cw0", 2), 60_000L, 150_000L, now - 10_000L, "s:caminandes", 1, 3))
     }
 
     // ------------------------------------------------------------ helpers
@@ -235,25 +267,25 @@ class ScreenshotTest {
     @Test fun s01_home() = shot("01-home") { HomeScreen(Navigator(listOf(Route.Home))) }
 
     @Test fun s02_liveList() = shot("02-live-tv") {
-        val r = Route.Live(key("ARENA 01"), showList = true)
+        val r = Route.Live(key("OPEN CINEMA"), showList = true)
         LiveScreen(nav(r), r)
     }
 
     @Test fun s03_banner() = shot("03-channel-banner") {
-        val r = Route.Live(key("ARENA 01"), showList = false)
+        val r = Route.Live(key("OPEN CINEMA"), showList = false)
         LiveScreen(nav(r), r)
     }
 
     @Test fun s04_guide() = shot("04-tv-guide") { GuideScreen(nav(Route.Guide)) }
 
     @Test fun s05_seriesDetail() = shot("05-series-detail") {
-        SeriesDetailScreen(nav(Route.SeriesInfo("s:thelastlight")), "s:thelastlight")
+        SeriesDetailScreen(nav(Route.SeriesInfo("s:caminandes")), "s:caminandes")
     }
 
     @Test fun s06_films() = shot("06-films") { FilmsScreen(nav(Route.Films)) }
 
     @Test fun s07_filmDetail() = shot("07-film-detail") {
-        val k = ChannelMatcher.vodKey("Meridian", "2025")
+        val k = ChannelMatcher.vodKey("Sintel", "2010")
         FilmDetailScreen(nav(Route.Film(k)), k)
     }
 

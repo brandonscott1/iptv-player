@@ -1,6 +1,15 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -73,6 +82,8 @@ object G {
     val GlassStrong = Color(0xD90C1017)    // panels over live video
     val GlassFocused = Color(0xCC1F2633)
     val Chip = Color(0xFF181C24)
+    /** Resting fill for focusable text cells: barely-there frosted white. */
+    val Cell = Color(0x17FFFFFF)
     val Edge = Color(0x24FFFFFF)
     /** Liquid-glass rim: brighter on the top edge, fading towards the bottom. */
     val Rim = Brush.verticalGradient(listOf(Color(0x59FFFFFF), Color(0x14FFFFFF), Color(0x0AFFFFFF)))
@@ -134,18 +145,39 @@ class KeyState {
     var longFired = false
 }
 
+enum class FocusStyle {
+    /** Text/controls: turns into a solid white pill with dark text (tvOS buttons, menus). */
+    Pill,
+    /** Artwork: lifts towards you with a deep shadow, a little tilt and a passing shine. */
+    Lift,
+}
+
+/** True inside a focused white pill, so text and icons flip to dark. */
+val LocalOnLight = compositionLocalOf { false }
+
+private val Ink = Color(0xFF0B0D12)
+
+/** Maps light colours to dark ones when drawn on a white focused pill. */
+fun onLight(c: Color): Color =
+    if (c.red > 0.7f && c.green > 0.7f && c.blue > 0.7f) Ink.copy(alpha = c.alpha.coerceAtLeast(0.55f)) else c
+
+@Composable
+fun tvTint(): Color = if (LocalOnLight.current) Ink else Color.White
+
 /**
- * The single focus treatment used everywhere: 1.08× scale, brighter dark glass,
- * crisp 2dp white inner edge and a soft outer glow. Nothing else glows.
+ * The focus treatment used everywhere, modelled on tvOS: no outlines or glows.
+ * Pill: the element becomes solid white with dark content. Lift: artwork scales
+ * up with a soft shadow, settles from a slight tilt and a light sheen passes over it.
  */
 @Composable
 fun FocusCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     corner: Dp = 12.dp,
-    focusedScale: Float = 1.08f,
-    tint: Color = G.Glass,
-    focusedTint: Color = G.GlassFocused,
+    style: FocusStyle = FocusStyle.Pill,
+    focusedScale: Float = if (style == FocusStyle.Lift) 1.1f else 1.05f,
+    tint: Color = G.Cell,
+    focusedTint: Color? = null,
     onFocus: () -> Unit = {},
     onFocusChange: ((Boolean) -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
@@ -155,31 +187,61 @@ fun FocusCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val keyState = remember { KeyState() }
-    val scale by animateFloatAsState(if (focused) focusedScale else 1f, tween(140), label = "focusScale")
+    val scale by animateFloatAsState(
+        if (focused) focusedScale else 1f,
+        spring(dampingRatio = 0.68f, stiffness = 420f),
+        label = "focusScale",
+    )
+    val tilt = remember { Animatable(0f) }
+    val shine = remember { Animatable(-1f) }
+    LaunchedEffect(focused) {
+        if (focused && style == FocusStyle.Lift) {
+            launch { tilt.snapTo(7f); tilt.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 170f)) }
+            shine.snapTo(-0.7f)
+            shine.animateTo(1.7f, tween(1_000))
+        }
+    }
     val shape = RoundedCornerShape(corner)
+    val bg = if (focused) focusedTint ?: (if (style == FocusStyle.Pill) Color.White else tint) else tint
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer {
+                scaleX = scale; scaleY = scale
+                rotationX = tilt.value
+                cameraDistance = 16f * density
+            }
             .drawBehind {
                 if (focused) {
+                    // Soft drop shadow: a few expanding translucent layers, offset downwards.
                     val r = corner.toPx()
-                    for ((grow, alpha) in listOf(3.dp to 0.22f, 7.dp to 0.09f, 12.dp to 0.04f)) {
+                    val dy = 10.dp.toPx()
+                    for ((grow, alpha) in listOf(2.dp to 0.22f, 7.dp to 0.12f, 14.dp to 0.07f, 24.dp to 0.035f)) {
                         val g = grow.toPx()
                         drawRoundRect(
-                            color = Color.White.copy(alpha = alpha),
-                            topLeft = Offset(-g, -g),
+                            color = Color.Black.copy(alpha = alpha),
+                            topLeft = Offset(-g, -g + dy),
                             size = Size(size.width + 2 * g, size.height + 2 * g),
                             cornerRadius = CornerRadius(r + g),
-                            style = Stroke(width = 4.dp.toPx()),
                         )
                     }
                 }
             }
             .clip(shape)
             .frost()
-            .background(if (focused) focusedTint else tint)
-            .background(Brush.verticalGradient(listOf(Color(if (focused) 0x2EFFFFFF else 0x1FFFFFFF), Color(0x05FFFFFF), Color.Transparent)))
-            .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier.border(1.dp, G.Rim, shape))
+            .background(bg)
+            .drawWithContent {
+                drawContent()
+                if (focused && style == FocusStyle.Lift && shine.value < 1.6f) {
+                    val w = size.width
+                    val x = shine.value * w
+                    drawRect(
+                        Brush.linearGradient(
+                            0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.20f), 1f to Color.Transparent,
+                            start = Offset(x - w * 0.35f, 0f), end = Offset(x + w * 0.05f, size.height),
+                        )
+                    )
+                }
+            }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
                 if (focused != it.isFocused) onFocusChange?.invoke(it.isFocused)
@@ -188,7 +250,37 @@ fun FocusCard(
             }
             .tvKeys(onClick, onLongClick, onMenu, keyState)
             .focusable(),
-    ) { content(focused) }
+    ) {
+        val light = focused && bg.luminance() > 0.6f
+        CompositionLocalProvider(LocalOnLight provides light) { content(focused) }
+    }
+}
+
+/** tvOS-style button: translucent pill, solid white with dark label when focused. */
+@Composable
+fun PillButton(
+    label: String,
+    icon: ImageVector? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    height: Dp = 40.dp,
+) {
+    FocusCard(
+        onClick = onClick,
+        focusRequester = focusRequester,
+        corner = height / 2,
+        tint = Color(0x2EFFFFFF),
+        modifier = modifier.height(height),
+    ) {
+        Row(Modifier.fillMaxHeight().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = tvTint(), modifier = Modifier.size(height * 0.45f))
+                Spacer(Modifier.width(7.dp))
+            }
+            T(label, size = 14.sp, weight = FontWeight.SemiBold)
+        }
+    }
 }
 
 @Composable
@@ -203,7 +295,7 @@ fun T(
     Text(
         text = text,
         modifier = modifier,
-        color = color,
+        color = if (LocalOnLight.current) onLight(color) else color,
         fontSize = size,
         fontWeight = weight,
         fontFamily = Inter,
@@ -227,6 +319,7 @@ fun LogoChip(url: String?, name: String, size: Dp = 32.dp, modifier: Modifier = 
             .border(1.dp, G.Edge, RoundedCornerShape(size * 0.22f)),
         contentAlignment = Alignment.Center,
     ) {
+        CompositionLocalProvider(LocalOnLight provides false) {
         if (!loaded) {
             T(initials(name), size = (size.value * 0.34f).sp, color = G.TextDim, weight = FontWeight.SemiBold)
         }
@@ -237,6 +330,7 @@ fun LogoChip(url: String?, name: String, size: Dp = 32.dp, modifier: Modifier = 
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.padding(size * 0.14f).fillMaxWidth().fillMaxHeight(),
             )
+        }
         }
     }
 }
@@ -253,7 +347,8 @@ fun initials(name: String): String =
 
 @Composable
 fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, height: Dp = 3.dp, color: Color = G.Accent) {
-    Box(modifier.height(height).clip(RoundedCornerShape(height)).background(G.Track)) {
+    val track = if (LocalOnLight.current) Color(0x26000000) else G.Track
+    Box(modifier.height(height).clip(RoundedCornerShape(height)).background(track)) {
         Box(
             Modifier
                 .fillMaxHeight()
@@ -266,11 +361,12 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, height: Dp = 3.
 
 @Composable
 fun Pill(text: String, dot: Color? = null, modifier: Modifier = Modifier, size: TextUnit = 10.sp) {
+    val light = LocalOnLight.current
     Row(
         modifier
             .clip(RoundedCornerShape(50))
-            .background(Color(0x66000000))
-            .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(50))
+            .background(if (light) Color(0x14000000) else Color(0x66000000))
+            .border(1.dp, if (light) Color(0x33000000) else Color(0x40FFFFFF), RoundedCornerShape(50))
             .padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

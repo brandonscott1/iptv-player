@@ -53,15 +53,11 @@ fun SearchScreen(nav: Navigator) {
     val series = remember(q, cat.series) { if (q.length < 2) emptyList() else cat.series.filter { it.name.lowercase().contains(q) }.take(30) }
 
     Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            T("Search", size = 26.sp, weight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Clock()
-        }
+        TabBar(Tab.Search, nav)
         Spacer(Modifier.height(12.dp))
         FocusCard(onClick = { typing = true }, focusRequester = boxFr, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().height(46.dp)) {
             Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Search, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Search, contentDescription = null, tint = tvTint(), modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 T(query.ifBlank { "Channels, films and series" }, size = 15.sp, color = if (query.isBlank()) G.TextFaint else G.Text)
             }

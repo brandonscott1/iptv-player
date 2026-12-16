@@ -69,6 +69,9 @@ data class VodItem(
     val streamId: String?,
     /** Same film on every provider that has it, in priority order. */
     val sources: List<StreamSource>,
+    /** Wide artwork, when known (TMDB or provider detail). */
+    val backdrop: String? = null,
+    val plot: String? = null,
 )
 
 data class Episode(

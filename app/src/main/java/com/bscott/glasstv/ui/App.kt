@@ -80,6 +80,13 @@ class Navigator(initial: List<Route>) {
         }
     }
 
+    /** Top-tab navigation: Home stays underneath so Back returns to it. */
+    fun tab(route: Route) {
+        stack.clear()
+        stack.add(nextId++ to Route.Home)
+        if (route != Route.Home) stack.add(nextId++ to route)
+    }
+
     /** Opens the app for a profile: Home, plus Live TV on top if that's its start screen. */
     fun enterProfile(profile: Profile) {
         stack.clear()

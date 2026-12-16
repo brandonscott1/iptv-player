@@ -78,7 +78,9 @@ fun Avatar(profile: Profile, size: Dp, modifier: Modifier = Modifier) {
             .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(size * 0.24f)),
         contentAlignment = Alignment.Center,
     ) {
-        T(profile.name.trim().take(1).uppercase().ifEmpty { "?" }, size = (size.value * 0.42f).sp, weight = FontWeight.Bold)
+        CompositionLocalProvider(LocalOnLight provides false) {
+            T(profile.name.trim().take(1).uppercase().ifEmpty { "?" }, size = (size.value * 0.42f).sp, weight = FontWeight.Bold)
+        }
     }
 }
 
@@ -160,7 +162,7 @@ fun ProfilesScreen(nav: Navigator) {
                         Box(
                             Modifier.size(96.dp).clip(RoundedCornerShape(23.dp)).background(Color(0xFF262B35)),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp)) }
+                        ) { Icon(Icons.Filled.Add, contentDescription = null, tint = tvTint(), modifier = Modifier.size(40.dp)) }
                     }
                 }
             }
@@ -194,14 +196,14 @@ private fun ProfileTile(
     art: @Composable () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 24.dp, tint = Color.Transparent, focusedTint = Color.Transparent, focusedScale = 1.1f) {
+        FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 24.dp, style = FocusStyle.Lift, tint = Color.Transparent, focusedScale = 1.12f) {
             Box {
                 art()
                 if (badge != null) {
                     Box(
                         Modifier.align(Alignment.BottomEnd).padding(6.dp).size(24.dp).clip(CircleShape).background(Color(0xB30B0D12)),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(badge, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+                    ) { Icon(badge, contentDescription = null, tint = tvTint(), modifier = Modifier.size(14.dp)) }
                 }
             }
         }
@@ -280,8 +282,8 @@ fun PinPad(title: String, error: String?, subtitle: String? = null, onPin: (Stri
                                 ) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                         when (k) {
-                                            "⌫" -> Icon(Icons.Filled.Backspace, contentDescription = "Delete", tint = Color.White, modifier = Modifier.size(20.dp))
-                                            "✕" -> Icon(Icons.Filled.Close, contentDescription = "Cancel", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            "⌫" -> Icon(Icons.Filled.Backspace, contentDescription = "Delete", tint = tvTint(), modifier = Modifier.size(20.dp))
+                                            "✕" -> Icon(Icons.Filled.Close, contentDescription = "Cancel", tint = tvTint(), modifier = Modifier.size(20.dp))
                                             else -> T(k, size = 20.sp, weight = FontWeight.Medium)
                                         }
                                     }
@@ -350,7 +352,7 @@ fun ProfileEditScreen(nav: Navigator, id: String?) {
                 T("Colour", size = 13.sp, color = G.TextDim, modifier = Modifier.width(154.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     avatarColours.forEachIndexed { i, (a, b) ->
-                        FocusCard(onClick = { p = p.copy(colour = i) }, corner = 18.dp, focusedScale = 1.12f, tint = Color.Transparent, focusedTint = Color.Transparent) {
+                        FocusCard(onClick = { p = p.copy(colour = i) }, corner = 18.dp, style = FocusStyle.Lift, focusedScale = 1.18f, tint = Color.Transparent) {
                             Box(
                                 Modifier.size(36.dp).clip(CircleShape).background(Brush.linearGradient(listOf(a, b))),
                                 contentAlignment = Alignment.Center,

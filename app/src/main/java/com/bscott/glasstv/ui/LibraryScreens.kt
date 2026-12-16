@@ -70,6 +70,8 @@ fun PosterGridScreen(
     entries: List<PosterEntry>,
     categories: List<String>,
     loading: Boolean,
+    nav: Navigator,
+    tab: Tab,
     onOpen: (PosterEntry) -> Unit,
 ) {
     var category by rememberSaveable { mutableStateOf("All") }
@@ -88,14 +90,9 @@ fun PosterGridScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(G.Bg).padding(top = G.SafeV)) {
-        Row(Modifier.padding(horizontal = G.SafeH), verticalAlignment = Alignment.CenterVertically) {
-            T(title, size = 26.sp, weight = FontWeight.Bold)
-            Spacer(Modifier.width(12.dp))
-            T("${shown.size}", size = 13.sp, color = G.TextFaint)
-            Spacer(Modifier.weight(1f))
-            Clock()
-        }
+    Column(Modifier.fillMaxSize().background(G.Bg).padding(top = G.SafeV - 12.dp)) {
+        TabBar(tab, nav, Modifier.padding(horizontal = G.SafeH))
+        Spacer(Modifier.height(4.dp))
         CategoryChips(listOf("All") + categories.filter { it != "All" }, category) { category = it; lastIndex = 0 }
         if (shown.isEmpty()) {
             T(if (loading) "Loading…" else "Nothing here yet.", size = 14.sp, color = G.TextDim, modifier = Modifier.padding(horizontal = G.SafeH, vertical = 20.dp))
@@ -103,9 +100,9 @@ fun PosterGridScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(7),
             state = gridState,
-            contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 10.dp, bottom = G.SafeV),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 16.dp, bottom = G.SafeV),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             itemsIndexed(shown, key = { _, e -> e.key }) { i, e ->
@@ -148,6 +145,8 @@ private fun PosterCard(e: PosterEntry, focusRequester: FocusRequester?, onFocus:
             onFocus = onFocus,
             focusRequester = focusRequester,
             corner = 10.dp,
+            style = FocusStyle.Lift,
+            tint = G.Chip,
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
         ) {
             Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
@@ -167,7 +166,7 @@ fun FilmsScreen(nav: Navigator) {
     val entries = remember(cat.movies) {
         cat.movies.map { PosterEntry(it.key, it.name, it.poster, listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null }, it.category) }
     }
-    PosterGridScreen("Films", entries, cat.movieCategories, cat.loading) { nav.go(Route.Film(it.key)) }
+    PosterGridScreen("Films", entries, cat.movieCategories, cat.loading, nav, Tab.Films) { nav.go(Route.Film(it.key)) }
 }
 
 @Composable
@@ -176,7 +175,7 @@ fun SeriesListScreen(nav: Navigator) {
     val entries = remember(cat.series) {
         cat.series.map { PosterEntry(it.key, it.name, it.cover, listOfNotNull(it.year, it.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null }, it.category) }
     }
-    PosterGridScreen("Series", entries, cat.seriesCategories, cat.loading) { nav.go(Route.SeriesInfo(it.key)) }
+    PosterGridScreen("Series", entries, cat.seriesCategories, cat.loading, nav, Tab.Series) { nav.go(Route.SeriesInfo(it.key)) }
 }
 
 // ---------------------------------------------------------------- shared detail layout
@@ -189,15 +188,7 @@ private val posterOnlyScrims = detailScrims + androidx.compose.ui.graphics.Solid
 
 @Composable
 fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, focusRequester: FocusRequester? = null, modifier: Modifier = Modifier) {
-    FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 22.dp, modifier = modifier.height(42.dp)) {
-        Row(Modifier.fillMaxHeight().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            T(label, size = 14.sp, weight = FontWeight.Medium)
-        }
-    }
+    PillButton(label, icon, onClick, modifier, focusRequester, height = 42.dp)
 }
 
 @Composable
@@ -244,7 +235,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
         )
     }
 
-    val wide = detail?.backdrop
+    val wide = detail?.backdrop ?: item.backdrop
     val similar = remember(cat.movies, item.key) {
         cat.movies.filter { it.key != item.key && it.category == item.category }.take(14)
             .ifEmpty { cat.movies.filter { it.key != item.key }.take(14) }
@@ -277,7 +268,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                 if (item.sources.size > 1) OutlineBadge("${item.sources.size} providers")
             }
             Spacer(Modifier.height(10.dp))
-            T(detail?.plot ?: if (detail == null) "Loading details…" else "", size = 13.sp, maxLines = 3, modifier = Modifier.widthIn(max = 520.dp))
+            T(detail?.plot ?: item.plot ?: if (detail == null) "Loading details…" else "", size = 13.sp, maxLines = 3, modifier = Modifier.widthIn(max = 520.dp))
             detail?.cast?.let { T("Cast: $it", size = 11.sp, color = G.TextFaint, maxLines = 1, modifier = Modifier.widthIn(max = 520.dp).padding(top = 6.dp)) }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -297,7 +288,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                 RailTitle("More like this")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(similar, key = { it.key }) { m ->
-                        FocusCard(onClick = { nav.go(Route.Film(m.key)) }, corner = 10.dp, modifier = Modifier.width(76.dp).height(114.dp)) {
+                        FocusCard(onClick = { nav.go(Route.Film(m.key)) }, corner = 10.dp, style = FocusStyle.Lift, tint = G.Chip, modifier = Modifier.width(76.dp).height(114.dp)) {
                             Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.Center) {
                                 T(m.name, size = 11.sp, color = G.TextDim, maxLines = 4)
                             }
@@ -439,7 +430,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
 
 @Composable
 private fun EpisodeCard(ep: Episode, p: WatchProgress?, fallbackImage: String?, width: Dp, onClick: () -> Unit) {
-    FocusCard(onClick = onClick, corner = 10.dp, modifier = Modifier.width(width).height(96.dp)) {
+    FocusCard(onClick = onClick, corner = 10.dp, style = FocusStyle.Lift, tint = G.Chip, modifier = Modifier.width(width).height(96.dp)) {
         AsyncImage(model = ep.image ?: fallbackImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -452,7 +443,7 @@ private fun EpisodeCard(ep: Episode, p: WatchProgress?, fallbackImage: String?, 
             }
             when {
                 p?.watched == true -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = tvTint(), modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(4.dp))
                     T("Watched", size = 11.sp, color = G.TextDim)
                 }

@@ -107,13 +107,9 @@ fun GuideScreen(nav: Navigator) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = 52.dp, vertical = G.SafeV)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            T("GlassTV · Guide", size = 15.sp, weight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            T(SimpleDateFormat("EEE d MMM", Locale.UK).format(Date(now)) + "  ·  " + hhmm(now), size = 15.sp, weight = FontWeight.Medium)
-        }
-        Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = 52.dp).padding(top = G.SafeV - 12.dp, bottom = G.SafeV)) {
+        TabBar(Tab.Guide, nav)
+        Spacer(Modifier.height(14.dp))
 
         DetailsPanel(selected, notice, now)
 
@@ -139,7 +135,7 @@ fun GuideScreen(nav: Navigator) {
             T(if (cat.epgLoading) "Loading the guide…" else "No guide data from your providers.", size = 12.sp, color = G.TextFaint)
         }
 
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).glass(corner = 16.dp, tint = G.Glass)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val channelCol = 120.dp
             val timelineW: Dp = maxWidth - channelCol - 10.dp
             val dpPerMs = timelineW.value / WINDOW
@@ -199,13 +195,13 @@ fun GuideScreen(nav: Navigator) {
 @Composable
 private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, now: Long) {
     Row(
-        Modifier.fillMaxWidth().height(94.dp).glass(corner = 16.dp, tint = G.Glass).padding(horizontal = 18.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().height(88.dp).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val ch = selected?.first
         val p = selected?.second
         Column(Modifier.weight(1f)) {
-            T(p?.title ?: ch?.name ?: "Guide", size = 24.sp, weight = FontWeight.Bold)
+            T(p?.title ?: ch?.name ?: "Guide", size = 28.sp, weight = FontWeight.Bold)
             if (ch != null) {
                 val time = p?.let { "${hhmm(it.start)} – ${hhmm(it.end)}  ·  " } ?: ""
                 T("$time${ch.number}  ${ch.name}", size = 13.sp, color = G.TextDim)
@@ -311,7 +307,7 @@ private fun GuideCell(
         focusRequester = focusRequester,
         focusedScale = 1.05f,
         corner = 8.dp,
-        tint = if (live) Color(0xB31A2232) else G.Glass,
+        tint = if (live) Color(0x2BFFFFFF) else G.Cell,
         modifier = Modifier
             .offset(x = x(s))
             .width(width)

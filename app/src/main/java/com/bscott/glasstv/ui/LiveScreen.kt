@@ -45,7 +45,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.CalendarViewWeek
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -174,7 +180,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
                     else -> when (e.key) {
                         Key.DirectionUp, Key.ChannelUp -> { zap(+1); true }
                         Key.DirectionDown, Key.ChannelDown -> { zap(-1); true }
-                        Key.DirectionLeft -> { mode = LiveMode.LIST; true }
+                        Key.DirectionLeft -> if (mode == LiveMode.NONE) { mode = LiveMode.LIST; true } else false
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                             if (mode == LiveMode.NONE) {
                                 if (session?.status == PlayerController.Status.FAILED) playback.retry()
@@ -199,14 +205,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
         StatusOverlay(session, current, Modifier.align(Alignment.Center))
 
         // Top bar (name + clock) whenever an overlay is up.
-        AnimatedVisibility(visible = mode == LiveMode.BANNER, enter = fadeIn(), exit = fadeOut()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
-                T("GlassTV", size = 16.sp, weight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Clock()
-            }
-        }
-        AnimatedVisibility(visible = mode == LiveMode.LIST, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd)) {
+        AnimatedVisibility(visible = mode != LiveMode.NONE, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd)) {
             Clock(Modifier.padding(horizontal = G.SafeH, vertical = G.SafeV))
         }
 
@@ -246,6 +245,8 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
                     now = now,
                     chipFocus = chipFr,
                     onChip = { mode = LiveMode.LIST },
+                    onGuide = { nav.go(Route.Guide) },
+                    onFavourite = { repo.store.toggleFavourite(ch.key); bannerTick++ },
                 )
             }
         }
@@ -299,74 +300,61 @@ private fun ChannelListPanel(
         }
     }
 
-    Column(
+    // No panel box: a deep gradient from the left keeps text readable over the video.
+    Box(
         Modifier
-            .padding(start = 52.dp, top = 50.dp, bottom = 50.dp)
-            .width(414.dp)
             .fillMaxHeight()
-            .glass(corner = 16.dp, tint = G.GlassStrong)
-            .padding(top = 14.dp, bottom = 10.dp),
+            .width(560.dp)
+            .background(Brush.horizontalGradient(0f to Color(0xF50B0D12), 0.62f to Color(0xD90B0D12), 1f to Color.Transparent))
     ) {
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            T("GlassTV", size = 11.sp, color = G.TextDim, weight = FontWeight.Medium)
-            T("Live TV", size = 26.sp, weight = FontWeight.Bold)
-        }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-        ) {
-            items(groups, key = { it }) { g ->
-                FocusCard(
-                    onClick = { onGroup(g) },
-                    onFocus = { onRowFocus(false) },
-                    corner = 14.dp,
-                    focusedScale = 1.06f,
-                    modifier = Modifier.height(26.dp),
-                ) {
-                    Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (g == group) {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(G.Accent))
-                            Spacer(Modifier.width(6.dp))
+        Column(Modifier.fillMaxHeight().width(470.dp).padding(start = G.SafeH - 6.dp, top = G.SafeV - 6.dp, bottom = G.SafeV - 10.dp)) {
+            T("Live TV", size = 30.sp, weight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+            ) {
+                items(groups, key = { it }) { g ->
+                    FocusCard(
+                        onClick = { onGroup(g) },
+                        onFocus = { onRowFocus(false) },
+                        corner = 15.dp,
+                        tint = if (g == group) Color(0x33FFFFFF) else Color.Transparent,
+                        modifier = Modifier.height(30.dp),
+                    ) {
+                        Box(Modifier.fillMaxHeight().padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+                            T(g, size = 13.sp, weight = if (g == group) FontWeight.SemiBold else FontWeight.Medium, color = if (g == group) G.Text else G.TextDim)
                         }
-                        T(g, size = 12.sp)
                     }
                 }
             }
-        }
-        if (channels.isEmpty()) {
-            T(
-                if (group == FAVS) "No favourites yet. Press ☰ on a channel to add it." else if (cat.loading) "Loading channels…" else "No channels here.",
-                size = 13.sp, color = G.TextDim, maxLines = 2,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-            )
-        }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-        ) {
-            itemsIndexed(channels, key = { _, ch -> ch.key }) { _, ch ->
-                ChannelRow(
-                    cat = cat,
-                    ch = ch,
-                    playing = ch.key == currentKey,
-                    favourite = ch.key in favourites,
-                    now = now,
-                    focusRequester = if (ch.key == targetKey) rowFr else null,
-                    onFocus = { onRowFocus(true) },
-                    onClick = { onWatch(ch) },
-                    onMenu = { onFavourite(ch) },
+            if (channels.isEmpty()) {
+                T(
+                    if (group == FAVS) "No favourites yet. Press ☰ on a channel to add it." else if (cat.loading) "Loading channels…" else "No channels here.",
+                    size = 14.sp, color = G.TextDim, maxLines = 2,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
                 )
             }
-        }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(G.Edge))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill("OK", size = 11.sp); Spacer(Modifier.width(6.dp)); T("Watch", size = 12.sp)
-            Spacer(Modifier.width(16.dp))
-            Pill("☰", size = 11.sp); Spacer(Modifier.width(6.dp)); T("Favourite", size = 12.sp)
-            Spacer(Modifier.weight(1f))
-            T("→  Full screen", size = 12.sp)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+            ) {
+                itemsIndexed(channels, key = { _, ch -> ch.key }) { _, ch ->
+                    ChannelRow(
+                        cat = cat,
+                        ch = ch,
+                        playing = ch.key == currentKey,
+                        favourite = ch.key in favourites,
+                        now = now,
+                        focusRequester = if (ch.key == targetKey) rowFr else null,
+                        onFocus = { onRowFocus(true) },
+                        onClick = { onWatch(ch) },
+                        onMenu = { onFavourite(ch) },
+                    )
+                }
+            }
+            T("OK  Watch     ☰  Favourite     →  Full screen", size = 11.sp, color = G.TextFaint, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
         }
     }
 }
@@ -392,42 +380,42 @@ private fun ChannelRow(
         onFocus = onFocus,
         onFocusChange = { focused = it },
         focusRequester = focusRequester,
-        focusedScale = 1.04f,
+        focusedScale = 1.03f,
         corner = 12.dp,
-        tint = if (playing) Color(0x991A2333) else G.Glass,
-        modifier = Modifier.fillMaxWidth().height(if (focused) 52.dp else 36.dp),
+        tint = if (playing) Color(0x1FFFFFFF) else Color.Transparent,
+        modifier = Modifier.fillMaxWidth().height(if (focused) 60.dp else 46.dp),
     ) { isFocused ->
-        Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(ch.number.toString(), size = 13.sp, weight = if (isFocused) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.width(34.dp))
-            Box(Modifier.width(1.dp).height(22.dp).background(G.Edge))
-            Spacer(Modifier.width(8.dp))
-            LogoChip(ch.logo, ch.name, 30.dp)
-            Spacer(Modifier.width(9.dp))
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(ch.number.toString(), size = 13.sp, color = G.TextDim, weight = FontWeight.Medium, modifier = Modifier.width(34.dp))
+            LogoChip(ch.logo, ch.name, 32.dp)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(ch.name, size = 13.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                    T(ch.name, size = 14.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                     if (favourite) T("  ★", size = 11.sp, color = Color(0xFFFFC857))
+                    if (playing) T("  ● Playing", size = 10.sp, color = G.Live, weight = FontWeight.SemiBold)
                 }
-                T(cur?.title ?: "No guide data", size = 11.sp, color = G.TextDim)
-                if (cur != null) {
-                    Spacer(Modifier.height(2.dp))
-                    ProgressLine((now - cur.start).toFloat() / (cur.end - cur.start), Modifier.fillMaxWidth(0.75f), height = 2.dp)
-                }
-                if (isFocused && next != null) {
-                    Spacer(Modifier.height(2.dp))
-                    T("Next ${hhmm(next.start)} · ${next.title}", size = 11.sp, color = G.TextDim)
+                T(cur?.title ?: "No guide data", size = 12.sp, color = G.TextDim)
+                if (isFocused && cur != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProgressLine((now - cur.start).toFloat() / (cur.end - cur.start), Modifier.width(120.dp), height = 3.dp)
+                        if (next != null) {
+                            Spacer(Modifier.width(8.dp))
+                            T("Next ${hhmm(next.start)} · ${next.title}", size = 11.sp, color = G.TextDim)
+                        }
+                    }
                 }
             }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ch.quality?.let { Pill(it) }
-                }
-                if (ch.catchup && isFocused) Pill("Catch-up")
-            }
+            ch.quality?.let { T(it, size = 10.sp, color = G.TextFaint, weight = FontWeight.SemiBold) }
         }
     }
 }
 
+/**
+ * tvOS-style info panel: no box, just a deep gradient rising from the bottom of the
+ * video, big title, progress, and a row of pill buttons.
+ */
 @Composable
 private fun ChannelBanner(
     cat: Catalogue,
@@ -437,57 +425,52 @@ private fun ChannelBanner(
     now: Long,
     chipFocus: FocusRequester,
     onChip: () -> Unit,
+    onGuide: () -> Unit,
+    onFavourite: () -> Unit,
 ) {
     val (cur, next) = cat.nowNext(channel, now)
-    Row(
+    Box(
         Modifier
-            .padding(start = 54.dp, end = 54.dp, bottom = 50.dp)
             .fillMaxWidth()
-            .height(88.dp)
-            .glass(corner = 16.dp, tint = G.GlassStrong)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(300.dp)
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color(0x990B0D12), 1f to Color(0xF20B0D12)))
     ) {
-        // The channel identity is the one focus target: OK opens the channel picker.
-        FocusCard(onClick = onChip, focusRequester = chipFocus, corner = 12.dp, modifier = Modifier.width(150.dp).height(62.dp)) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                LogoChip(channel.logo, channel.name, 38.dp)
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    T(channel.number.toString(), size = 14.sp, weight = FontWeight.SemiBold)
-                    T(channel.name, size = 13.sp, weight = FontWeight.SemiBold)
-                }
-            }
-        }
-        Spacer(Modifier.width(14.dp))
-        Box(Modifier.width(1.dp).height(56.dp).background(G.Edge))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = G.SafeH, vertical = G.SafeV - 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                T(cur?.title ?: channel.name, size = 19.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (favourite) T("★  ", size = 13.sp, color = Color(0xFFFFC857))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LogoChip(channel.logo, channel.name, 52.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    T("${channel.number}  ${channel.name}", size = 13.sp, color = G.TextDim, weight = FontWeight.SemiBold)
+                    T(cur?.title ?: channel.name, size = 30.sp, weight = FontWeight.Bold)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     channel.quality?.let { Pill(it, size = 11.sp) }
                     if (channel.catchup) Pill("Catch-up", size = 11.sp)
                     Pill("LIVE", dot = G.Live, size = 11.sp)
                 }
             }
-            val nowLine = cur?.desc?.takeIf { it.isNotBlank() }?.let { "NOW · $it" } ?: if (cur != null) "NOW · ${hhmm(cur.start)} – ${hhmm(cur.end)}" else "No guide data"
-            T(nowLine, size = 11.sp, color = G.TextDim)
-            Row {
-                T(next?.let { "NEXT  ${hhmm(it.start)} · ${it.title}" } ?: "", size = 11.sp, color = G.TextDim, modifier = Modifier.weight(1f))
-                session?.current?.takeIf { session.index > 0 }?.let { src ->
-                    T("Backup source · ${src.providerName}", size = 11.sp, color = G.Accent)
-                }
-            }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
+            cur?.desc?.takeIf { it.isNotBlank() }?.let { T(it, size = 13.sp, color = G.TextDim, modifier = Modifier.padding(start = 68.dp)) }
+            Spacer(Modifier.height(12.dp))
             if (cur != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(hhmm(cur.start), size = 11.sp, color = G.TextDim)
-                    Spacer(Modifier.width(8.dp))
-                    ProgressLine((now - cur.start).toFloat() / (cur.end - cur.start), Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    T(hhmm(cur.end), size = 11.sp, color = G.TextDim)
+                    T(hhmm(cur.start), size = 12.sp, color = G.TextDim)
+                    Spacer(Modifier.width(10.dp))
+                    ProgressLine((now - cur.start).toFloat() / (cur.end - cur.start), Modifier.weight(1f), height = 5.dp, color = Color.White)
+                    Spacer(Modifier.width(10.dp))
+                    T(hhmm(cur.end), size = 12.sp, color = G.TextDim)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Channels", Icons.AutoMirrored.Filled.List, onChip, focusRequester = chipFocus, height = 36.dp)
+                PillButton("Guide", Icons.Outlined.CalendarViewWeek, onGuide, height = 36.dp)
+                PillButton(if (favourite) "Favourite" else "Add to favourites", if (favourite) Icons.Filled.Star else Icons.Outlined.StarBorder, onFavourite, height = 36.dp)
+                Spacer(Modifier.weight(1f))
+                next?.let { T("Next  ${hhmm(it.start)}  ${it.title}", size = 12.sp, color = G.TextDim) }
+                session?.current?.takeIf { session.index > 0 }?.let { src ->
+                    Spacer(Modifier.width(14.dp))
+                    T("Backup source · ${src.providerName}", size = 12.sp, color = G.Accent, weight = FontWeight.SemiBold)
                 }
             }
         }
