@@ -41,6 +41,8 @@ class PlayerController(context: Context) {
         val sources: List<StreamSource>,
         val index: Int,
         val status: Status,
+        /** How many times every source has been tried; a second pass covers short outages. */
+        val round: Int = 0,
     ) {
         val current: StreamSource? get() = sources.getOrNull(index)
     }
@@ -59,6 +61,7 @@ class PlayerController(context: Context) {
         .apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             setHandleAudioBecomingNoisy(true)
+            setWakeMode(C.WAKE_MODE_NETWORK)
         }
 
     private val _session = MutableStateFlow<Session?>(null)
@@ -78,7 +81,7 @@ class PlayerController(context: Context) {
                     Player.STATE_BUFFERING -> armStallTimer()
                     Player.STATE_READY -> {
                         stallJob?.cancel()
-                        _session.value?.let { if (it.status != Status.PLAYING) _session.value = it.copy(status = Status.PLAYING) }
+                        _session.value?.let { if (it.status != Status.PLAYING || it.round != 0) _session.value = it.copy(status = Status.PLAYING, round = 0) }
                     }
                     Player.STATE_ENDED -> {
                         stallJob?.cancel()
@@ -112,7 +115,7 @@ class PlayerController(context: Context) {
 
     fun retry() {
         val s = _session.value ?: return
-        start(s.copy(index = 0, status = Status.LOADING), if (s.live) 0L else player.currentPosition)
+        start(s.copy(index = 0, status = Status.LOADING, round = 0), if (s.live) 0L else player.currentPosition)
     }
 
     fun stop() {
@@ -182,6 +185,17 @@ class PlayerController(context: Context) {
             val to = s.sources[nextIndex].providerName
             _notices.tryEmit(if (from == to) "Stream problem ($reason) – trying another $to stream" else "$from failed – switched to $to")
             start(s.copy(index = nextIndex, status = Status.LOADING), position)
+        } else if (s.round < MAX_ROUNDS) {
+            // Every provider failed: wait a moment and go round once more (brief outages recover).
+            stallJob?.cancel()
+            player.stop()
+            _notices.tryEmit("No provider is working right now – trying again…")
+            val retry = s.copy(index = 0, status = Status.LOADING, round = s.round + 1)
+            _session.value = retry
+            stallJob = scope.launch {
+                delay(RETRY_DELAY_MS)
+                if (_session.value === retry) start(retry, position)
+            }
         } else {
             stallJob?.cancel()
             player.stop()
@@ -198,5 +212,7 @@ class PlayerController(context: Context) {
         private const val TAG = "PlayerController"
         const val LIVE_STALL_MS = 10_000L
         const val VOD_STALL_MS = 20_000L
+        const val RETRY_DELAY_MS = 4_000L
+        const val MAX_ROUNDS = 1
     }
 }

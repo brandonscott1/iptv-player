@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.bscott.glasstv.GlassApp
 import com.bscott.glasstv.data.Episode
+import com.bscott.glasstv.data.Hidden
 import com.bscott.glasstv.data.MovieDetail
 import com.bscott.glasstv.data.SeriesDetail
 import com.bscott.glasstv.data.TmdbEpisode
@@ -74,10 +76,14 @@ fun PosterGridScreen(
     loading: Boolean,
     nav: Navigator,
     tab: Tab,
+    kind: String,
     onOpen: (PosterEntry) -> Unit,
 ) {
+    var hideAsk by remember { mutableStateOf<String?>(null) }
     var category by rememberSaveable { mutableStateOf("All") }
     var lastIndex by rememberSaveable { mutableIntStateOf(0) }
+    // A remembered category may since have been hidden or removed by the provider.
+    if (category != "All" && categories.isNotEmpty() && category !in categories) category = "All"
     val shown = remember(entries, category) {
         if (category == "All") entries else entries.filter { it.category == category }
     }
@@ -95,7 +101,7 @@ fun PosterGridScreen(
     Column(Modifier.fillMaxSize().background(G.Bg).padding(top = G.SafeV - 12.dp)) {
         TabBar(tab, nav, Modifier.padding(horizontal = G.SafeH))
         Spacer(Modifier.height(4.dp))
-        CategoryChips(listOf("All") + categories.filter { it != "All" }, category) { category = it; lastIndex = 0 }
+        CategoryChips(listOf("All") + categories.filter { it != "All" }, category, onLongPress = { if (it != "All") hideAsk = it }) { category = it; lastIndex = 0 }
         if (shown.isEmpty()) {
             T(if (loading) "Loading…" else "Nothing here yet.", size = 14.sp, color = G.TextDim, modifier = Modifier.padding(horizontal = G.SafeH, vertical = 20.dp))
         }
@@ -117,16 +123,39 @@ fun PosterGridScreen(
             }
         }
     }
+
+    hideAsk?.let { name ->
+        OptionsDialog(
+            title = name,
+            subtitle = "Hidden categories disappear for this profile. Bring them back in Settings → Hidden channels & categories.",
+            options = listOf(MenuOption("Hide this category", Icons.Outlined.VisibilityOff) {
+                GlassApp.repo.store.setGroupHidden(kind, name, true)
+                if (category == name) { category = "All"; lastIndex = 0 }
+            }),
+            onDismiss = { hideAsk = null },
+        )
+    }
 }
 
 @Composable
-fun CategoryChips(options: List<String>, selected: String, horizontalPadding: Dp = G.SafeH, onSelect: (String) -> Unit) {
+fun CategoryChips(
+    options: List<String>,
+    selected: String,
+    horizontalPadding: Dp = G.SafeH,
+    onLongPress: ((String) -> Unit)? = null,
+    onSelect: (String) -> Unit,
+) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 10.dp),
     ) {
         items(options.distinct(), key = { it }) { c ->
-            FocusCard(onClick = { onSelect(c) }, corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp)) {
+            FocusCard(
+                onClick = { onSelect(c) },
+                onLongClick = onLongPress?.let { f -> { f(c) } },
+                onMenu = onLongPress?.let { f -> { f(c) } },
+                corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp),
+            ) {
                 Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (c == selected) {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(G.Accent))
@@ -164,20 +193,20 @@ private fun PosterCard(e: PosterEntry, focusRequester: FocusRequester?, onFocus:
 
 @Composable
 fun FilmsScreen(nav: Navigator) {
-    val cat by GlassApp.repo.catalogue.collectAsState()
+    val cat by GlassApp.repo.visible.collectAsState()
     val entries = remember(cat.movies) {
         cat.movies.map { PosterEntry(it.key, it.name, it.poster, listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null }, it.category) }
     }
-    PosterGridScreen("Films", entries, cat.movieCategories, cat.loading, nav, Tab.Films) { nav.go(Route.Film(it.key)) }
+    PosterGridScreen("Films", entries, cat.movieCategories, cat.loading, nav, Tab.Films, Hidden.FILMS) { nav.go(Route.Film(it.key)) }
 }
 
 @Composable
 fun SeriesListScreen(nav: Navigator) {
-    val cat by GlassApp.repo.catalogue.collectAsState()
+    val cat by GlassApp.repo.visible.collectAsState()
     val entries = remember(cat.series) {
         cat.series.map { PosterEntry(it.key, it.name, it.cover, listOfNotNull(it.year, it.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null }, it.category) }
     }
-    PosterGridScreen("Series", entries, cat.seriesCategories, cat.loading, nav, Tab.Series) { nav.go(Route.SeriesInfo(it.key)) }
+    PosterGridScreen("Series", entries, cat.seriesCategories, cat.loading, nav, Tab.Series, Hidden.SERIES) { nav.go(Route.SeriesInfo(it.key)) }
 }
 
 // ---------------------------------------------------------------- shared detail layout

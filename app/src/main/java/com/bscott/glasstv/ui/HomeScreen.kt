@@ -82,7 +82,7 @@ private val homeScrims = listOf(
 @Composable
 fun HomeScreen(nav: Navigator) {
     val repo = GlassApp.repo
-    val cat by repo.catalogue.collectAsState()
+    val cat by repo.visible.collectAsState()
     val progress by repo.store.progress.collectAsState()
     val favourites by repo.store.favourites.collectAsState()
     val now = rememberNow()

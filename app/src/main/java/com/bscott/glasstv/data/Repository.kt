@@ -8,6 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -49,11 +53,46 @@ data class Catalogue(
 class Repository(private val context: Context) {
 
     val store = Store(context)
-    private val cache = DiskCache(File(context.cacheDir, "http"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = DiskCache(File(context.cacheDir, "http"))
 
     private val _catalogue = MutableStateFlow(Catalogue())
+    /** Everything from every provider (Settings and detail pages use this). */
     val catalogue: StateFlow<Catalogue> = _catalogue
+
+    /** What the active profile sees: the catalogue minus its hidden channels and categories. */
+    val visible: StateFlow<Catalogue> = combine(_catalogue, store.hidden) { c, h -> applyHidden(c, h) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.Eagerly, Catalogue())
+
+    private var memoIn: Pair<Catalogue, Hidden>? = null
+    private var memoOut: Catalogue? = null
+
+    /** Filters only when the lists or the hidden set actually changed (status-text updates reuse the result). */
+    private fun applyHidden(c: Catalogue, h: Hidden): Catalogue {
+        if (h.isEmpty) return c
+        val prev = memoIn
+        val out = memoOut
+        if (prev != null && out != null && prev.second == h && prev.first.channels === c.channels &&
+            prev.first.movies === c.movies && prev.first.series === c.series
+        ) {
+            return out.copy(loading = c.loading, status = c.status, errors = c.errors, epgLoading = c.epgLoading, epg = c.epg)
+        }
+        val channels = c.channels.filter { it.key !in h.channels && !h.group(Hidden.LIVE, it.group) }
+        val movies = c.movies.filter { !h.group(Hidden.FILMS, it.category) }
+        val series = c.series.filter { !h.group(Hidden.SERIES, it.category) }
+        val result = c.copy(
+            channels = channels,
+            channelGroups = c.channelGroups.filter { !h.group(Hidden.LIVE, it) },
+            movies = movies,
+            movieCategories = c.movieCategories.filter { !h.group(Hidden.FILMS, it) },
+            series = series,
+            seriesCategories = c.seriesCategories.filter { !h.group(Hidden.SERIES, it) },
+        )
+        memoIn = c to h
+        memoOut = result
+        return result
+    }
 
     private var loadJob: Job? = null
     private val m3uEpgUrls = HashMap<String, String>()
@@ -161,7 +200,12 @@ class Repository(private val context: Context) {
 
     private suspend fun loadEpg(providers: List<ProviderConfig>, channels: List<Channel>, force: Boolean) {
         val now = System.currentTimeMillis()
-        val parser = XmltvParser(from = now - 6 * XtreamClient.HOUR, to = now + 36 * XtreamClient.HOUR)
+        val parser = XmltvParser(
+            from = now - 6 * XtreamClient.HOUR,
+            to = now + 36 * XtreamClient.HOUR,
+            wantedIds = channels.flatMap { ch -> ch.epgIds.map { it.lowercase() } }.toHashSet(),
+            wantedNames = channels.map { it.key }.toHashSet(),
+        )
         val programmes = HashMap<String, MutableList<Programme>>()
         val names = HashMap<String, String>()
 
@@ -263,6 +307,13 @@ class Repository(private val context: Context) {
         if (!info.tv) return@withContext emptyList()
         val client = tmdbClient() ?: return@withContext emptyList()
         runCatching { client.season(info.id, season) }.getOrDefault(emptyList())
+    }
+
+    /** After the key changes: forget earlier lookups (and failures) and look again. */
+    fun resetTmdb() {
+        tmdbMisses.clear()
+        _tmdb.value = emptyMap()
+        enrichInBackground(_catalogue.value)
     }
 
     private fun remember(key: String, info: TmdbInfo?): TmdbInfo? {

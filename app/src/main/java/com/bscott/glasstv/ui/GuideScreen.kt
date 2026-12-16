@@ -60,7 +60,7 @@ private fun floorHalfHour(t: Long) = t - t % HALF_HOUR
 @Composable
 fun GuideScreen(nav: Navigator) {
     val repo = GlassApp.repo
-    val cat by repo.catalogue.collectAsState()
+    val cat by repo.visible.collectAsState()
     val now = rememberNow()
     val favourites by repo.store.favourites.collectAsState()
     var group by rememberSaveable { mutableStateOf("All") }

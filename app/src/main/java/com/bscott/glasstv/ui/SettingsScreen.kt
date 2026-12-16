@@ -220,6 +220,7 @@ fun SettingsScreen(nav: Navigator) {
             )
             if (providers.isNotEmpty()) ActionButton("Reload everything", Icons.Filled.Refresh, { repo.refresh(force = true) })
             ActionButton("Profiles", null, { nav.go(Route.Profiles) })
+            if (providers.isNotEmpty()) ActionButton("Hidden channels & categories", null, { nav.go(Route.Hidden) })
         }
 
         Spacer(Modifier.height(16.dp))
@@ -254,7 +255,7 @@ fun SettingsScreen(nav: Navigator) {
                 repo.store.tmdbKey = it
                 tmdbEditing = false
                 tmdbCheck++
-                repo.refresh()
+                repo.resetTmdb()
             },
             onCancel = { tmdbEditing = false },
         )

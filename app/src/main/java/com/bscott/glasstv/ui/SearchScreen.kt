@@ -40,7 +40,7 @@ import com.bscott.glasstv.GlassApp
 
 @Composable
 fun SearchScreen(nav: Navigator) {
-    val cat by GlassApp.repo.catalogue.collectAsState()
+    val cat by GlassApp.repo.visible.collectAsState()
     val now = rememberNow()
     var query by rememberSaveable { mutableStateOf("") }
     var typing by rememberSaveable { mutableStateOf(true) }

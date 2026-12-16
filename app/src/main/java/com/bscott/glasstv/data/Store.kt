@@ -10,6 +10,19 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 
+/** What a profile has chosen not to see. Groups are stored as "live:Name", "films:Name", "series:Name". */
+data class Hidden(val channels: Set<String> = emptySet(), val groups: Set<String> = emptySet()) {
+    val isEmpty: Boolean get() = channels.isEmpty() && groups.isEmpty()
+    fun group(kind: String, name: String?) = name != null && groupKey(kind, name) in groups
+
+    companion object {
+        const val LIVE = "live"
+        const val FILMS = "films"
+        const val SERIES = "series"
+        fun groupKey(kind: String, name: String) = "$kind:$name"
+    }
+}
+
 /** A viewer profile. Providers are shared; everything else is per profile. */
 data class Profile(
     val id: String,
@@ -55,6 +68,10 @@ class Store(private val context: Context) {
     private val _progress: MutableStateFlow<Map<String, WatchProgress>>
     val progress: StateFlow<Map<String, WatchProgress>> get() = _progress
 
+    private val _hidden: MutableStateFlow<Hidden>
+    /** Channels and categories this profile has hidden. */
+    val hidden: StateFlow<Hidden> get() = _hidden
+
     init {
         if (_profiles.value.isEmpty()) migrateToFirstProfile()
         val lastId = global.getString("activeProfile", null)
@@ -63,6 +80,7 @@ class Store(private val context: Context) {
         prefs = profilePrefs(start.id)
         _favourites = MutableStateFlow(readFavourites())
         _progress = MutableStateFlow(readProgress())
+        _hidden = MutableStateFlow(readHidden())
     }
 
     /** Optional TMDB key entered on the TV; overrides the one built into the APK. */
@@ -85,6 +103,7 @@ class Store(private val context: Context) {
         prefs = profilePrefs(p.id)
         _favourites.value = readFavourites()
         _progress.value = readProgress()
+        _hidden.value = readHidden()
         global.edit().putString("activeProfile", p.id).apply()
     }
 
@@ -218,6 +237,34 @@ class Store(private val context: Context) {
         prefs.edit().putStringSet("favourites", set).apply()
         _favourites.value = set
         return added
+    }
+
+    // ---------------------------------------------------------------- hidden (per profile)
+
+    private fun readHidden() = Hidden(
+        channels = prefs.getStringSet("hiddenChannels", emptySet())!!.toSet(),
+        groups = prefs.getStringSet("hiddenGroups", emptySet())!!.toSet(),
+    )
+
+    fun setChannelHidden(channelKey: String, hide: Boolean) {
+        val set = _hidden.value.channels.toMutableSet()
+        if (hide) set.add(channelKey) else set.remove(channelKey)
+        prefs.edit().putStringSet("hiddenChannels", set).apply()
+        _hidden.value = _hidden.value.copy(channels = set)
+    }
+
+    /** [kind] is Hidden.LIVE, Hidden.FILMS or Hidden.SERIES. */
+    fun setGroupHidden(kind: String, name: String, hide: Boolean) {
+        val set = _hidden.value.groups.toMutableSet()
+        val k = Hidden.groupKey(kind, name)
+        if (hide) set.add(k) else set.remove(k)
+        prefs.edit().putStringSet("hiddenGroups", set).apply()
+        _hidden.value = _hidden.value.copy(groups = set)
+    }
+
+    fun unhideAll() {
+        prefs.edit().remove("hiddenChannels").remove("hiddenGroups").apply()
+        _hidden.value = Hidden()
     }
 
     // ---------------------------------------------------------------- progress (per profile)

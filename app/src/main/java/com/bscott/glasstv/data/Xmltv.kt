@@ -43,7 +43,17 @@ class EpgData(
  * Streaming XMLTV reader. Keeps only programmes inside [from, to] to limit memory
  * on the Fire TV Stick, and trims long descriptions.
  */
-class XmltvParser(private val from: Long, private val to: Long) {
+class XmltvParser(
+    private val from: Long,
+    private val to: Long,
+    /** EPG ids (lower-case) of channels we have; null keeps everything. */
+    wantedIds: Set<String>? = null,
+    /** Normalised names of channels we have, to match channels without an EPG id. */
+    private val wantedNames: Set<String>? = null,
+) {
+    // Grows as <channel> entries match our channel names (they come before <programme>s).
+    private val wanted: MutableSet<String>? = wantedIds?.toHashSet()
+
 
     fun parse(parser: XmlPullParser, into: MutableMap<String, MutableList<Programme>>, names: MutableMap<String, String>) {
         var event = parser.eventType
@@ -67,7 +77,13 @@ class XmltvParser(private val from: Long, private val to: Long) {
             if (e == XmlPullParser.END_TAG && p.depth == depth) return
             if (e == XmlPullParser.START_TAG && p.name == "display-name" && id != null) {
                 val text = safeText(p)
-                if (!text.isNullOrBlank()) names.putIfAbsent(ChannelMatcher.normalize(text), id)
+                if (!text.isNullOrBlank()) {
+                    val norm = ChannelMatcher.normalize(text)
+                    if (wantedNames == null || norm in wantedNames) {
+                        names.putIfAbsent(norm, id)
+                        wanted?.add(id)
+                    }
+                }
             }
         }
     }
@@ -76,7 +92,8 @@ class XmltvParser(private val from: Long, private val to: Long) {
         val start = XmltvTime.parse(p.getAttributeValue(null, "start"))
         val stop = XmltvTime.parse(p.getAttributeValue(null, "stop"))
         val channel = p.getAttributeValue(null, "channel")?.trim()?.lowercase()
-        val keep = start != null && stop != null && channel != null && stop > from && start < to
+        val keep = start != null && stop != null && channel != null && stop > from && start < to &&
+            (wanted == null || channel in wanted)
         var title: String? = null
         var desc: String? = null
         val depth = p.depth

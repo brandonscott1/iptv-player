@@ -230,7 +230,7 @@ fun FocusCard(
                 }
             }
             .clip(shape)
-            .then(if (tint.alpha > 0f) Modifier.frost() else Modifier)
+            .then(if (tint.alpha > 0f && tint.alpha < 0.99f) Modifier.frost() else Modifier) // opaque cards hide it anyway
             .background(bg)
             .drawWithContent {
                 drawContent()

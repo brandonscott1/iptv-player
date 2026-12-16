@@ -42,6 +42,7 @@ sealed interface Route {
     data object Search : Route
     data object Settings : Route
     data object Profiles : Route
+    data object Hidden : Route
     data class ProfileEdit(val id: String?) : Route
 }
 
@@ -135,6 +136,7 @@ fun GlassTvApp() {
                         Route.Search -> SearchScreen(nav)
                         Route.Settings -> SettingsScreen(nav)
                         Route.Profiles -> ProfilesScreen(nav)
+                        Route.Hidden -> HiddenScreen(nav)
                         is Route.ProfileEdit -> ProfileEditScreen(nav, route.id)
                     }
                 }

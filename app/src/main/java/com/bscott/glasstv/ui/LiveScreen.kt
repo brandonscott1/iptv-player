@@ -52,6 +52,8 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.VisibilityOff
+import com.bscott.glasstv.data.Hidden
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -97,6 +99,7 @@ fun VideoSurface(modifier: Modifier = Modifier) {
                 setKeepContentOnPlayerReset(true)
                 isFocusable = false
                 isFocusableInTouchMode = false
+                keepScreenOn = true // only while a video surface is showing
                 player = exo
                 view = this
             }
@@ -109,7 +112,7 @@ fun VideoSurface(modifier: Modifier = Modifier) {
 fun LiveScreen(nav: Navigator, route: Route.Live) {
     val repo = GlassApp.repo
     val playback = GlassApp.playback
-    val cat by repo.catalogue.collectAsState()
+    val cat by repo.visible.collectAsState()
     val favourites by repo.store.favourites.collectAsState()
     val session by playback.session.collectAsState()
     val now = rememberNow()
@@ -119,6 +122,10 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
     var currentKey by rememberSaveable { mutableStateOf(route.channelKey ?: repo.store.lastChannelKey) }
     var bannerTick by remember { mutableIntStateOf(0) }
     var rowFocused by remember { mutableStateOf(false) }
+    var optionsFor by remember { mutableStateOf<Channel?>(null) }
+    var groupOptions by remember { mutableStateOf<String?>(null) }
+    // A selected category that has since been hidden falls back to All.
+    if (group != ALL && group != FAVS && cat.channelGroups.isNotEmpty() && group !in cat.channelGroups) group = ALL
 
     val current: Channel? = currentKey?.let { cat.channelByKey[it] } ?: cat.channels.firstOrNull()
     val filtered: List<Channel> = remember(cat.channels, group, favourites) {
@@ -189,8 +196,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
                             } else false
                         }
                         Key.Menu -> {
-                            current?.let { repo.store.toggleFavourite(it.key) }
-                            mode = LiveMode.BANNER; bannerTick++
+                            optionsFor = current
                             true
                         }
                         else -> false
@@ -225,8 +231,13 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
                 favourites = favourites,
                 now = now,
                 onRowFocus = { rowFocused = it },
-                onWatch = { ch -> currentKey = ch.key },
-                onFavourite = { ch -> repo.store.toggleFavourite(ch.key) },
+                onWatch = { ch ->
+                    // Re-selecting a channel that failed retries it.
+                    if (ch.key == current?.key && session?.status == PlayerController.Status.FAILED) playback.retry()
+                    currentKey = ch.key
+                },
+                onOptions = { ch -> optionsFor = ch },
+                onGroupOptions = { g -> groupOptions = g },
             )
         }
 
@@ -250,6 +261,43 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
                 )
             }
         }
+    }
+
+    optionsFor?.let { ch ->
+        val fav = ch.key in favourites
+        OptionsDialog(
+            title = "${ch.number}  ${ch.name}",
+            subtitle = ch.group,
+            options = listOfNotNull(
+                MenuOption(if (fav) "Remove from favourites" else "Add to favourites", if (fav) Icons.Outlined.StarBorder else Icons.Filled.Star) {
+                    repo.store.toggleFavourite(ch.key)
+                },
+                MenuOption("Hide this channel", Icons.Outlined.VisibilityOff) {
+                    repo.store.setChannelHidden(ch.key, true)
+                    if (ch.key == current?.key) currentKey = null
+                },
+                ch.group?.let { g ->
+                    MenuOption("Hide category “$g”", Icons.Outlined.VisibilityOff) {
+                        repo.store.setGroupHidden(Hidden.LIVE, g, true)
+                        if (group == g) group = ALL
+                        if (ch.group == current?.group) currentKey = null
+                    }
+                },
+            ),
+            onDismiss = { optionsFor = null },
+        )
+    }
+    groupOptions?.let { g ->
+        OptionsDialog(
+            title = g,
+            subtitle = "Hidden categories disappear for this profile. Bring them back in Settings → Hidden channels & categories.",
+            options = listOf(MenuOption("Hide this category", Icons.Outlined.VisibilityOff) {
+                repo.store.setGroupHidden(Hidden.LIVE, g, true)
+                if (group == g) group = ALL
+                if (current?.group == g) currentKey = null
+            }),
+            onDismiss = { groupOptions = null },
+        )
     }
 }
 
@@ -285,7 +333,8 @@ private fun ChannelListPanel(
     now: Long,
     onRowFocus: (Boolean) -> Unit,
     onWatch: (Channel) -> Unit,
-    onFavourite: (Channel) -> Unit,
+    onOptions: (Channel) -> Unit,
+    onGroupOptions: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val rowFr = remember { FocusRequester() }
@@ -314,8 +363,11 @@ private fun ChannelListPanel(
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
             ) {
                 items(groups, key = { it }) { g ->
+                    val custom = g != ALL && g != FAVS
                     FocusCard(
                         onClick = { onGroup(g) },
+                        onLongClick = if (custom) ({ onGroupOptions(g) }) else null,
+                        onMenu = if (custom) ({ onGroupOptions(g) }) else null,
                         onFocus = { onRowFocus(false) },
                         corner = 15.dp,
                         tint = if (g == group) Color(0x33FFFFFF) else Color.Transparent,
@@ -329,7 +381,7 @@ private fun ChannelListPanel(
             }
             if (channels.isEmpty()) {
                 T(
-                    if (group == FAVS) "No favourites yet. Press ☰ on a channel to add it." else if (cat.loading) "Loading channels…" else "No channels here.",
+                    if (group == FAVS) "No favourites yet. Hold OK on a channel to add it." else if (cat.loading) "Loading channels…" else "No channels here.",
                     size = 14.sp, color = G.TextDim, maxLines = 2,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
                 )
@@ -350,11 +402,11 @@ private fun ChannelListPanel(
                         focusRequester = if (ch.key == targetKey) rowFr else null,
                         onFocus = { onRowFocus(true) },
                         onClick = { onWatch(ch) },
-                        onMenu = { onFavourite(ch) },
+                        onMenu = { onOptions(ch) },
                     )
                 }
             }
-            T("OK  Watch     ☰  Favourite     →  Full screen", size = 11.sp, color = G.TextFaint, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
+            T("OK  Watch     Hold OK  Options     →  Full screen", size = 11.sp, color = G.TextFaint, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
         }
     }
 }

@@ -307,4 +307,43 @@ class ScreenshotTest {
     }
 
     @Test fun s11_settings() = shot("11-settings") { SettingsScreen(nav(Route.Settings)) }
+
+    @Test fun s12_hidden() {
+        val store = GlassApp.repo.store
+        store.setGroupHidden(com.bscott.glasstv.data.Hidden.LIVE, "Music", true)
+        store.setGroupHidden(com.bscott.glasstv.data.Hidden.LIVE, "UK", true)
+        store.setChannelHidden(key("GLOBE NEWS"), true)
+        shot("12-hidden") { com.bscott.glasstv.ui.HiddenScreen(nav(Route.Hidden)) }
+    }
+
+    @Test fun s13_channelOptions() = shot("13-channel-options") {
+        val r = Route.Live(key("OPEN CINEMA"), showList = true)
+        LiveScreen(nav(r), r)
+        com.bscott.glasstv.ui.OptionsDialog(
+            title = "100  OPEN CINEMA", subtitle = "Films",
+            options = listOf(
+                com.bscott.glasstv.ui.MenuOption("Remove from favourites") {},
+                com.bscott.glasstv.ui.MenuOption("Hide this channel") {},
+                com.bscott.glasstv.ui.MenuOption("Hide category “Films”") {},
+            ),
+            onDismiss = {},
+        )
+    }
+
+    @Test fun hidingRemovesChannelsAndCategories() {
+        val repo = GlassApp.repo
+        repo.store.setGroupHidden(com.bscott.glasstv.data.Hidden.LIVE, "Sports", true)
+        repo.store.setChannelHidden(key("LUMA ONE"), true)
+        repo.store.setGroupHidden(com.bscott.glasstv.data.Hidden.FILMS, "Fantasy", true)
+        var v = repo.visible.value
+        repeat(50) { if (v.channels.any { it.group == "Sports" }) { Thread.sleep(50); v = repo.visible.value } }
+        org.junit.Assert.assertTrue(v.channels.none { it.group == "Sports" })
+        org.junit.Assert.assertTrue(v.channels.none { it.key == key("LUMA ONE") })
+        org.junit.Assert.assertFalse("Sports" in v.channelGroups)
+        org.junit.Assert.assertTrue(v.movies.none { it.category == "Fantasy" })
+        org.junit.Assert.assertTrue(repo.catalogue.value.channels.any { it.group == "Sports" }) // full list untouched
+        repo.store.unhideAll()
+        repeat(50) { if (repo.visible.value.channels.none { it.group == "Sports" }) Thread.sleep(50) }
+        org.junit.Assert.assertTrue(repo.visible.value.channels.any { it.group == "Sports" })
+    }
 }
