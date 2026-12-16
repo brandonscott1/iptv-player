@@ -227,7 +227,7 @@ fun FocusCard(
                 }
             }
             .clip(shape)
-            .frost()
+            .then(if (tint.alpha > 0f) Modifier.frost() else Modifier)
             .background(bg)
             .drawWithContent {
                 drawContent()

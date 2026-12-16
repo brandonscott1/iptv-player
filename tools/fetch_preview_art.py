@@ -20,16 +20,16 @@ API = "https://commons.wikimedia.org/w/api.php"
 UA = "GlassTV-screenshot-tests/1.0 (https://github.com/brandonscott1/iptv-player; personal project)"
 
 FILMS = {
-    "sintel": "Sintel",
-    "bbb": "Big Buck Bunny",
-    "ed": "Elephants Dream",
-    "cosmos": "Cosmos Laundromat",
-    "spring": "Spring Blender open movie",
-    "agent327": "Agent 327 Operation Barbershop",
-    "caminandes": "Caminandes",
-    "sprite": "Sprite Fright",
-    "coffee": "Coffee Run Blender",
-    "charge": "Charge Blender open movie",
+    "sintel": ["Sintel"],
+    "bbb": ["Big Buck Bunny screenshot", "Big Buck Bunny", "Big.Buck.Bunny"],
+    "ed": ["Elephants Dream screenshot", "Elephants Dream"],
+    "cosmos": ["Cosmos Laundromat screenshot", "Cosmos Laundromat", "Gooseberry Blender"],
+    "spring": ["Spring 2019 Blender Animation Studio", "Spring Blender open movie", "Spring short film Blender"],
+    "agent327": ["Agent 327 Operation Barbershop", "Agent 327 Blender"],
+    "caminandes": ["Caminandes Llamigos", "Caminandes"],
+    "sprite": ["Sprite Fright", "Sprite Fright Blender"],
+    "coffee": ["Coffee Run Blender"],
+    "charge": ["Charge Blender Studio 2022", "Charge Blender open movie"],
 }
 
 # Skip software screenshots, logos and photos of people/events.
@@ -37,7 +37,8 @@ BANNED = re.compile(
     r"logo|icon|interface|editor|\bui\b|gui|window|desktop|kde|gnome|vlc|player|youtube|opencast|kdenlive|"
     r"firefox|linux|ubuntu|website|web |photo|foto|premiere|team|crew|roosendaal|conference|festival|"
     r"presentation|speech|portrait of|award|booth|stand|diagram|map|chart|wikipedia|commons|blender[ _-]?2\.|"
-    r"blender[ _-]?[34]\.|splash|screencast|tutorial|render ?farm|\.svg|\.gif|\.tif",
+    r"blender[ _-]?[34]\.|splash|screencast|tutorial|render ?farm|\.svg|\.gif|\.tif|"
+    r"img[p_ ]?\d|\bdscn?\d|\bp\d{6,}|_mg_|\bpict\d|cover thumbnail|title card|credits",
     re.IGNORECASE,
 )
 
@@ -91,15 +92,20 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     manifest = {}
     credits = []
-    for slot, name in FILMS.items():
-        try:
-            results = search(name)
-            posters = search(name + " poster", 20)
-        except Exception as e:  # network trouble: tests fall back to bundled art
-            print(f"[{slot}] search failed: {e}")
-            continue
-        stills = [r for r in results if r["w"] >= 1000 and 1.4 <= r["w"] / max(r["h"], 1) <= 2.7]
-        portrait = [r for r in posters + results if r["h"] >= 800 and r["w"] / max(r["h"], 1) <= 0.8]
+    for slot, queries in FILMS.items():
+        results, posters, seen = [], [], set()
+        for q in queries:
+            try:
+                for r in search(q):
+                    if r["title"] not in seen:
+                        seen.add(r["title"]); results.append(r)
+                for r in search(q + " poster", 20):
+                    if r["title"] not in seen:
+                        seen.add(r["title"]); posters.append(r)
+            except Exception as e:  # network trouble: tests fall back to bundled art
+                print(f"[{slot}] search '{q}' failed: {e}")
+        stills = [r for r in results if r["w"] >= 900 and 1.3 <= r["w"] / max(r["h"], 1) <= 2.8]
+        portrait = [r for r in posters + results if r["h"] >= 700 and r["w"] / max(r["h"], 1) <= 0.8]
         picks = [(f"{slot}_{i + 1}", r) for i, r in enumerate(stills[:2])]
         if portrait:
             picks.append((f"{slot}_poster", portrait[0]))
