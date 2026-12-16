@@ -72,7 +72,7 @@ private data class Hero(
 )
 
 private val homeScrims = listOf(
-    Brush.horizontalGradient(0f to Color(0xCC0B0D12), 0.5f to Color(0x330B0D12), 1f to Color.Transparent),
+    Brush.horizontalGradient(0f to Color(0xEB0B0D12), 0.32f to Color(0xA60B0D12), 0.58f to Color(0x330B0D12), 1f to Color.Transparent),
     Brush.verticalGradient(0f to Color(0x4D0B0D12), 0.22f to Color.Transparent, 0.55f to Color(0x330B0D12), 0.78f to Color(0xE60B0D12), 1f to G.Bg),
 )
 
@@ -210,14 +210,14 @@ private fun HeroBlock(
             T(if (loading) "Loading your library…" else status.ifBlank { "Welcome to GlassTV" }, size = 40.sp, weight = FontWeight.Bold)
             return@Column
         }
-        T(hero.title, size = 46.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 600.dp))
+        T(hero.title, size = 46.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 600.dp), shadow = ArtShadow)
         if (hero.meta.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
-            T(hero.meta, size = 14.sp, color = G.TextDim, weight = FontWeight.Medium)
+            T(hero.meta, size = 14.sp, color = G.TextDim, weight = FontWeight.Medium, shadow = ArtShadow)
         }
         hero.plot?.let {
             Spacer(Modifier.height(6.dp))
-            T(it, size = 14.sp, color = G.Text, maxLines = 2, modifier = Modifier.widthIn(max = 520.dp))
+            T(it, size = 14.sp, color = G.Text, maxLines = 2, modifier = Modifier.widthIn(max = 520.dp), shadow = ArtShadow)
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -245,7 +245,7 @@ private fun HeroBlock(
 }
 
 /** A titled horizontal shelf of cards, padded so lifted cards are never clipped. */
-private fun LazyListScope.shelf(key: String, title: String, content: LazyListScope.() -> Unit) {
+internal fun LazyListScope.shelf(key: String, title: String, content: LazyListScope.() -> Unit) {
     item(key = key) {
         Column {
             T(title, size = 16.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(start = G.SafeH, top = 6.dp))
@@ -318,7 +318,7 @@ fun ArtCard(
 }
 
 @Composable
-private fun PosterTile(image: String?, title: String, year: String?, onClick: () -> Unit) {
+internal fun PosterTile(image: String?, title: String, year: String?, onClick: () -> Unit) {
     Column(Modifier.width(116.dp)) {
         FocusCard(onClick = onClick, style = FocusStyle.Lift, corner = 10.dp, tint = G.Chip, modifier = Modifier.fillMaxWidth().height(174.dp)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

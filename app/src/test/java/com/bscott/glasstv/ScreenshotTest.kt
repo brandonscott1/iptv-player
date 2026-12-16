@@ -194,7 +194,7 @@ class ScreenshotTest {
                 category = f.genre.split(' ').first().replaceFirstChar { it.uppercase() }, rating = f.rating,
                 year = f.year, added = 1000L - i, streamId = null,
                 sources = listOf(StreamSource("p2", "Provider B", "http://b/m/$i.mp4", ""), StreamSource("p1", "Provider A", "http://a/m/$i.mp4", "")),
-                backdrop = if (real.isEmpty()) wide(f.slot, f.fallback) else still(f.slot),
+                backdrop = if (real.isEmpty()) wide(f.slot, f.fallback) else still(f.slot, if (f.slot == "sintel") 2 else 1),
                 plot = f.plot,
             )
         }

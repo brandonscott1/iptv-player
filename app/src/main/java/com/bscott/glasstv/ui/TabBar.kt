@@ -58,6 +58,7 @@ fun TabBar(current: Tab?, nav: Navigator, modifier: Modifier = Modifier, focusRe
             }
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+            Clock(Modifier.padding(end = 14.dp))
             ProfileSwitcher { nav.go(Route.Profiles) }
             Spacer(Modifier.width(8.dp))
             FocusCard(onClick = { nav.go(Route.Settings) }, corner = 16.dp, tint = Color(0x26FFFFFF), modifier = Modifier.size(32.dp)) {
@@ -66,6 +67,5 @@ fun TabBar(current: Tab?, nav: Navigator, modifier: Modifier = Modifier, focusRe
                 }
             }
         }
-        Clock(Modifier.align(Alignment.CenterStart))
     }
 }

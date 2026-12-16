@@ -136,7 +136,7 @@ fun GuideScreen(nav: Navigator) {
         }
 
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val channelCol = 120.dp
+            val channelCol = 150.dp
             val timelineW: Dp = maxWidth - channelCol - 10.dp
             val dpPerMs = timelineW.value / WINDOW
             fun x(t: Long): Dp = ((t - windowStart) * dpPerMs).dp
@@ -155,7 +155,7 @@ fun GuideScreen(nav: Navigator) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 8.dp, top = 2.dp),
                 ) {
                     items(channels, key = { it.key }) { ch ->
@@ -195,13 +195,13 @@ fun GuideScreen(nav: Navigator) {
 @Composable
 private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, now: Long) {
     Row(
-        Modifier.fillMaxWidth().height(88.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().height(84.dp).padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val ch = selected?.first
         val p = selected?.second
         Column(Modifier.weight(1f)) {
-            T(p?.title ?: ch?.name ?: "Guide", size = 28.sp, weight = FontWeight.Bold)
+            T(p?.title ?: ch?.name ?: "Guide", size = 30.sp, weight = FontWeight.Bold)
             if (ch != null) {
                 val time = p?.let { "${hhmm(it.start)} – ${hhmm(it.end)}  ·  " } ?: ""
                 T("$time${ch.number}  ${ch.name}", size = 13.sp, color = G.TextDim)
@@ -213,7 +213,7 @@ private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, 
         }
         if (ch != null) {
             Spacer(Modifier.width(16.dp))
-            LogoChip(ch.logo, ch.name, 64.dp)
+            LogoChip(ch.logo, ch.name, 60.dp)
         }
     }
 }
@@ -235,13 +235,13 @@ private fun GuideRow(
     onClick: (Programme?) -> Unit,
 ) {
     val visible = remember(programmes, windowStart) { programmes.filter { it.end > windowStart && it.start < windowEnd } }
-    Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.width(channelCol).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            LogoChip(ch.logo, ch.name, 26.dp)
-            Spacer(Modifier.width(7.dp))
+    Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(channelCol).padding(start = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LogoChip(ch.logo, ch.name, 32.dp)
+            Spacer(Modifier.width(9.dp))
             Column {
-                T(ch.number.toString(), size = 10.sp, color = G.TextDim)
-                T(ch.name, size = 11.sp, weight = FontWeight.Medium)
+                T(ch.name, size = 12.sp, weight = FontWeight.SemiBold)
+                T(ch.number.toString(), size = 10.sp, color = G.TextFaint)
             }
         }
         Box(Modifier.fillMaxHeight().weight(1f)) {
@@ -300,13 +300,13 @@ private fun GuideCell(
 ) {
     val s = maxOf(start, windowStart)
     val e = minOf(end, windowEnd)
-    val width = (((e - s) * dpPerMs).dp - 3.dp).coerceAtLeast(6.dp)
+    val width = (((e - s) * dpPerMs).dp - 5.dp).coerceAtLeast(6.dp)
     FocusCard(
         onClick = onClick,
         onFocus = onFocus,
         focusRequester = focusRequester,
         focusedScale = 1.05f,
-        corner = 8.dp,
+        corner = 10.dp,
         tint = if (live) Color(0x2BFFFFFF) else G.Cell,
         modifier = Modifier
             .offset(x = x(s))
@@ -321,11 +321,11 @@ private fun GuideCell(
                 }
             },
     ) { focused ->
-        Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             val prefix = if (start < windowStart) "‹ " else ""
             T(
                 prefix + title,
-                size = if (focused) 13.sp else 12.sp,
+                size = 13.sp,
                 weight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (past && !focused) G.TextFaint else G.Text,
             )

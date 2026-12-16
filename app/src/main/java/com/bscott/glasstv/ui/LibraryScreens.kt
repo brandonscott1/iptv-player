@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -181,8 +182,8 @@ fun SeriesListScreen(nav: Navigator) {
 // ---------------------------------------------------------------- shared detail layout
 
 private val detailScrims = listOf(
-    Brush.horizontalGradient(0f to Color(0xF00B0D12), 0.45f to Color(0x990B0D12), 1f to Color(0x1A0B0D12)),
-    Brush.verticalGradient(0f to Color(0x330B0D12), 0.6f to Color(0x660B0D12), 1f to Color(0xF20B0D12)),
+    Brush.horizontalGradient(0f to Color(0xEB0B0D12), 0.35f to Color(0xA60B0D12), 0.62f to Color(0x330B0D12), 1f to Color.Transparent),
+    Brush.verticalGradient(0f to Color(0x4D0B0D12), 0.25f to Color.Transparent, 0.55f to Color(0x4D0B0D12), 0.78f to Color(0xF20B0D12), 1f to G.Bg),
 )
 private val posterOnlyScrims = detailScrims + androidx.compose.ui.graphics.SolidColor(Color(0xB30B0D12))
 
@@ -237,67 +238,95 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
 
     val wide = detail?.backdrop ?: item.backdrop
     val similar = remember(cat.movies, item.key) {
-        cat.movies.filter { it.key != item.key && it.category == item.category }.take(14)
-            .ifEmpty { cat.movies.filter { it.key != item.key }.take(14) }
+        val same = cat.movies.filter { it.key != item.key && it.category == item.category }
+        (same + cat.movies.filter { it.key != item.key && it !in same }).take(16)
     }
     val posterOnly = wide == null && item.poster != null
+    val genre = detail?.genre?.split(',')?.firstOrNull()?.trim() ?: item.category
+    val resumable = progress != null && !progress.watched && progress.positionMs > 0
+
     FrostedBackdrop(wide ?: item.poster, scrims = if (posterOnly) posterOnlyScrims else detailScrims) {
-        if (posterOnly) {
-            // Only a portrait poster: keep it soft in the background and show it properly on the right.
-            AsyncImage(
-                model = item.poster,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 92.dp, end = G.SafeH + 24.dp)
-                    .height(228.dp)
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(14.dp)),
-            )
-        }
-        Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
-            Row { Spacer(Modifier.weight(1f)); Clock() }
-            Spacer(Modifier.height(22.dp))
-            T(item.name, size = 34.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 560.dp))
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val meta = listOfNotNull(item.year ?: detail?.year, detail?.genre, formatDuration(detail?.durationSecs)).joinToString("  ·  ")
-                if (meta.isNotBlank()) T(meta, size = 13.sp, color = G.TextDim)
-                item.rating?.let { OutlineBadge("★ $it") }
-                if (item.sources.size > 1) OutlineBadge("${item.sources.size} providers")
-            }
-            Spacer(Modifier.height(10.dp))
-            T(detail?.plot ?: item.plot ?: if (detail == null) "Loading details…" else "", size = 13.sp, maxLines = 3, modifier = Modifier.widthIn(max = 520.dp))
-            detail?.cast?.let { T("Cast: $it", size = 11.sp, color = G.TextFaint, maxLines = 1, modifier = Modifier.widthIn(max = 520.dp).padding(top = 6.dp)) }
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                val resumable = progress != null && !progress.watched && progress.positionMs > 0
-                ActionButton(
-                    if (resumable) "Resume · ${formatMsLeft(progress!!.positionMs, progress.durationMs)}" else "Play",
-                    Icons.Filled.PlayArrow, { play(false) }, playFr,
-                )
-                if (resumable) ActionButton("Start over", Icons.Filled.Replay, { play(true) })
-            }
-            if (progress != null && !progress.watched) {
-                Spacer(Modifier.height(12.dp))
-                ProgressLine(progress.fraction, Modifier.width(240.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            if (similar.isNotEmpty()) {
-                RailTitle("More like this")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                    items(similar, key = { it.key }) { m ->
-                        FocusCard(onClick = { nav.go(Route.Film(m.key)) }, corner = 10.dp, style = FocusStyle.Lift, tint = G.Chip, modifier = Modifier.width(76.dp).height(114.dp)) {
-                            Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.Center) {
-                                T(m.name, size = 11.sp, color = G.TextDim, maxLines = 4)
+        LazyColumn(Modifier.fillMaxSize()) {
+            item(key = "hero") {
+                Box(Modifier.fillMaxWidth().height(410.dp)) {
+                    if (posterOnly) {
+                        // Only a portrait poster: show it as a card on the right rather than stretched.
+                        AsyncImage(
+                            model = item.poster,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = G.SafeH + 24.dp, top = 30.dp)
+                                .height(280.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(14.dp)),
+                        )
+                    }
+                    Clock(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV, end = G.SafeH))
+                    Column(Modifier.align(Alignment.BottomStart).padding(start = G.SafeH, bottom = 22.dp)) {
+                        T(item.name, size = 46.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 600.dp), shadow = ArtShadow)
+                        Spacer(Modifier.height(4.dp))
+                        val meta = listOfNotNull(
+                            item.year ?: detail?.year,
+                            genre,
+                            formatDuration(detail?.durationSecs),
+                            item.rating?.let { "★ $it" },
+                        ).joinToString("  ·  ")
+                        if (meta.isNotBlank()) T(meta, size = 14.sp, color = G.TextDim, weight = FontWeight.Medium, shadow = ArtShadow)
+                        Spacer(Modifier.height(6.dp))
+                        T(
+                            detail?.plot ?: item.plot ?: if (detail == null) "Loading details…" else "",
+                            size = 14.sp, maxLines = 3, modifier = Modifier.widthIn(max = 540.dp), shadow = ArtShadow,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PillButton(
+                                if (resumable) "Resume" else "Play",
+                                Icons.Filled.PlayArrow, { play(false) }, focusRequester = playFr,
+                            )
+                            if (resumable) PillButton("Start over", Icons.Filled.Replay, { play(true) })
+                            if (resumable) {
+                                Spacer(Modifier.width(6.dp))
+                                ProgressLine(progress!!.fraction, Modifier.width(110.dp), height = 4.dp, color = Color.White)
+                                Spacer(Modifier.width(8.dp))
+                                T(formatMsLeft(progress.positionMs, progress.durationMs), size = 12.sp, color = G.TextDim)
                             }
-                            AsyncImage(model = m.poster, contentDescription = m.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         }
                     }
                 }
             }
+            if (similar.isNotEmpty()) shelf("similar", "More like this") {
+                items(similar, key = { it.key }) { m -> PosterTile(m.poster, m.name, m.year) { nav.go(Route.Film(m.key)) } }
+            }
+            item(key = "about") {
+                Column(Modifier.padding(horizontal = G.SafeH).padding(top = 8.dp, bottom = G.SafeV)) {
+                    T("About", size = 16.sp, weight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                        InfoColumn("Genre", detail?.genre ?: item.category)
+                        InfoColumn("Released", item.year ?: detail?.year)
+                        InfoColumn("Runtime", formatDuration(detail?.durationSecs))
+                        InfoColumn("Rating", item.rating?.let { "★ $it" })
+                        InfoColumn("Director", detail?.director)
+                    }
+                    detail?.cast?.let {
+                        Spacer(Modifier.height(12.dp))
+                        InfoColumn("Cast", it, maxLines = 2)
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun InfoColumn(label: String, value: String?, maxLines: Int = 1) {
+    if (value.isNullOrBlank()) return
+    Column(Modifier.widthIn(max = 520.dp)) {
+        T(label.uppercase(), size = 10.sp, color = G.TextFaint, weight = FontWeight.SemiBold)
+        Spacer(Modifier.height(2.dp))
+        T(value, size = 13.sp, color = G.Text, maxLines = maxLines)
     }
 }
 
@@ -361,7 +390,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
             Row { Spacer(Modifier.weight(1f)); Clock() }
             Spacer(Modifier.height(16.dp))
-            T(item.name, size = 34.sp, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.widthIn(max = 600.dp))
+            T(item.name, size = 40.sp, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.widthIn(max = 600.dp), shadow = ArtShadow)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val meta = listOfNotNull(
@@ -373,7 +402,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                 item.rating?.let { OutlineBadge("★ $it") }
             }
             Spacer(Modifier.height(8.dp))
-            T(detail?.plot ?: item.plot ?: "", size = 13.sp, maxLines = 2, modifier = Modifier.widthIn(max = 540.dp))
+            T(detail?.plot ?: item.plot ?: "", size = 14.sp, maxLines = 2, modifier = Modifier.widthIn(max = 540.dp), shadow = ArtShadow)
             Spacer(Modifier.height(16.dp))
 
             when {

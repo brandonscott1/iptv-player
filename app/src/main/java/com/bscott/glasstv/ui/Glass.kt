@@ -4,6 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.draw.drawWithContent
@@ -291,8 +294,10 @@ fun T(
     color: Color = G.Text,
     weight: FontWeight = FontWeight.Normal,
     maxLines: Int = 1,
+    shadow: Shadow? = null,
 ) {
     Text(
+        style = if (shadow != null) TextStyle(shadow = shadow) else LocalTextStyle.current,
         text = text,
         modifier = modifier,
         color = if (LocalOnLight.current) onLight(color) else color,
@@ -341,6 +346,9 @@ val Inter = FontFamily(
     Font(R.font.inter_semibold, FontWeight.SemiBold),
     Font(R.font.inter_bold, FontWeight.Bold),
 )
+
+/** Soft shadow that keeps light text readable over bright artwork. */
+val ArtShadow = Shadow(Color(0xB3000000), Offset(0f, 2f), blurRadius = 14f)
 
 fun initials(name: String): String =
     name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "TV" }
