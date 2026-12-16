@@ -335,8 +335,10 @@ class ScreenshotTest {
         repo.store.setGroupHidden(com.bscott.glasstv.data.Hidden.LIVE, "Sports", true)
         repo.store.setChannelHidden(key("LUMA ONE"), true)
         repo.store.setGroupHidden(com.bscott.glasstv.data.Hidden.FILMS, "Fantasy", true)
+        fun done(c: com.bscott.glasstv.data.Catalogue) = c.channels.none { it.group == "Sports" || it.key == key("LUMA ONE") } &&
+            c.movies.none { it.category == "Fantasy" }
         var v = repo.visible.value
-        repeat(50) { if (v.channels.any { it.group == "Sports" }) { Thread.sleep(50); v = repo.visible.value } }
+        repeat(60) { if (!done(v)) { Thread.sleep(50); v = repo.visible.value } }
         org.junit.Assert.assertTrue(v.channels.none { it.group == "Sports" })
         org.junit.Assert.assertTrue(v.channels.none { it.key == key("LUMA ONE") })
         org.junit.Assert.assertFalse("Sports" in v.channelGroups)
