@@ -281,8 +281,10 @@ class Repository(private val context: Context) {
     private fun tmdbClient(): TmdbClient? =
         tmdbKey().takeIf { it.isNotBlank() && !com.bscott.glasstv.PreviewMode.enabled }?.let { TmdbClient(it, cache) }
 
+    /** Null when the key works, otherwise a readable problem. */
     suspend fun verifyTmdb(): String? = withContext(Dispatchers.IO) {
-        tmdbClient()?.verify() ?: "No TMDB key"
+        val client = tmdbClient() ?: return@withContext "No TMDB key"
+        client.verify()
     }
 
     suspend fun tmdbForMovie(item: VodItem): TmdbInfo? = withContext(Dispatchers.IO) {
