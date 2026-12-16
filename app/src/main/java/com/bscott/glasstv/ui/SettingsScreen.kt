@@ -193,7 +193,9 @@ fun SettingsScreen(nav: Navigator) {
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(26.dp).clip(CircleShape).background(G.Chip), contentAlignment = Alignment.Center) {
-                            T("${i + 1}", size = 12.sp, weight = FontWeight.SemiBold)
+                            CompositionLocalProvider(LocalOnLight provides false) {
+                                T("${i + 1}", size = 12.sp, weight = FontWeight.SemiBold)
+                            }
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
