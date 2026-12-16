@@ -41,6 +41,17 @@ jobs:
           ./gradlew --no-daemon recordRoborazziDebug --tests 'com.bscott.glasstv.ScreenshotTest' || \
             (echo "Retrying once (Maven Central can rate-limit Robolectric's jar download)"; sleep 30; \
              ./gradlew --no-daemon recordRoborazziDebug --tests 'com.bscott.glasstv.ScreenshotTest')
+      - name: Check TMDB key
+        continue-on-error: true
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ ${#TMDB_API_KEY} -gt 40 ]; then
+            code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TMDB_API_KEY" "https://api.themoviedb.org/3/configuration")
+          else
+            code=$(curl -s -o /dev/null -w "%{http_code}" "https://api.themoviedb.org/3/configuration?api_key=$TMDB_API_KEY")
+          fi
+          echo "TMDB answered HTTP $code"; [ "$code" = "200" ]
       - name: Build APK
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
