@@ -1,0 +1,139 @@
+package com.bscott.glasstv.data
+
+enum class ProviderType { XTREAM, M3U }
+
+/** A provider the user has added. Order in the saved list = failover priority. */
+data class ProviderConfig(
+    val id: String,
+    val name: String,
+    val type: ProviderType,
+    val url: String,
+    val username: String = "",
+    val password: String = "",
+    val epgUrl: String = "",
+    val userAgent: String = "",
+    /** Xtream live stream container: "ts" or "m3u8". */
+    val liveFormat: String = "ts",
+)
+
+/** One playable URL for something, from one provider. */
+data class StreamSource(
+    val providerId: String,
+    val providerName: String,
+    val url: String,
+    val userAgent: String,
+)
+
+/** A live channel exactly as one provider lists it. */
+data class RawChannel(
+    val providerId: String,
+    val name: String,
+    val logo: String?,
+    val group: String?,
+    val epgId: String?,
+    val number: Int?,
+    val url: String,
+    val catchup: Boolean,
+)
+
+/** A live channel after merging every provider: one entry, several sources (failover order). */
+data class Channel(
+    val key: String,
+    val number: Int,
+    val name: String,
+    val logo: String?,
+    val group: String?,
+    val epgIds: List<String>,
+    val sources: List<StreamSource>,
+    val quality: String?,
+    val catchup: Boolean,
+)
+
+data class Programme(
+    val start: Long,
+    val end: Long,
+    val title: String,
+    val desc: String?,
+)
+
+data class VodItem(
+    val key: String,
+    val providerId: String,
+    val name: String,
+    val poster: String?,
+    val category: String?,
+    val rating: String?,
+    val year: String?,
+    val added: Long,
+    /** Xtream stream id (null for M3U entries). */
+    val streamId: String?,
+    /** Same film on every provider that has it, in priority order. */
+    val sources: List<StreamSource>,
+)
+
+data class Episode(
+    val key: String,
+    val season: Int,
+    val episode: Int,
+    val title: String,
+    val durationSecs: Int?,
+    val image: String?,
+    val plot: String?,
+    val source: StreamSource,
+)
+
+data class SeriesItem(
+    val key: String,
+    val providerId: String,
+    val name: String,
+    val cover: String?,
+    val backdrop: String?,
+    val plot: String?,
+    val genre: String?,
+    val year: String?,
+    val rating: String?,
+    val category: String?,
+    val added: Long,
+    /** Xtream series id (null for M3U-derived series). */
+    val seriesId: String?,
+    /** Pre-parsed episodes for M3U-derived series. */
+    val m3uEpisodes: List<Episode>? = null,
+)
+
+data class MovieDetail(
+    val item: VodItem,
+    val plot: String?,
+    val genre: String?,
+    val year: String?,
+    val durationSecs: Int?,
+    val backdrop: String?,
+    val cast: String?,
+    val director: String?,
+)
+
+data class SeriesDetail(
+    val item: SeriesItem,
+    val plot: String?,
+    val genre: String?,
+    val year: String?,
+    val backdrop: String?,
+    val seasons: Map<Int, List<Episode>>,
+)
+
+/** Saved playback position for films/episodes (drives Continue Watching and watched ticks). */
+data class WatchProgress(
+    val key: String,
+    val kind: String,            // "movie" | "episode"
+    val title: String,
+    val subtitle: String,
+    val image: String?,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+    val refKey: String,          // VodItem.key or SeriesItem.key
+    val season: Int = 0,
+    val episode: Int = 0,
+) {
+    val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val watched: Boolean get() = fraction >= 0.92f
+}

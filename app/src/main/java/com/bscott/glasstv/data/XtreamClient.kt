@@ -1,0 +1,238 @@
+package com.bscott.glasstv.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+
+/** Xtream Codes "player_api.php" client. */
+class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache) {
+
+    val base: String = normalizeBase(cfg.url)
+    private val ua = cfg.userAgent
+    private val user = cfg.username
+    private val pass = cfg.password
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun api(action: String?, extra: String = ""): String =
+        "$base/player_api.php?username=${enc(user)}&password=${enc(pass)}" +
+            (action?.let { "&action=$it" } ?: "") + extra
+
+    val xmltvUrl: String get() = "$base/xmltv.php?username=${enc(user)}&password=${enc(pass)}"
+
+    fun liveUrl(streamId: String) = "$base/live/$user/$pass/$streamId.${cfg.liveFormat.ifBlank { "ts" }}"
+    fun movieUrl(streamId: String, ext: String?) = "$base/movie/$user/$pass/$streamId.${ext?.ifBlank { null } ?: "mp4"}"
+    fun episodeUrl(id: String, ext: String?) = "$base/series/$user/$pass/$id.${ext?.ifBlank { null } ?: "mp4"}"
+
+    private fun source(url: String) = StreamSource(cfg.id, cfg.name, url, ua)
+
+    /** Checks the login. Throws with a readable message if it fails. */
+    fun verify() {
+        val f = cache.fetch(api(null), ua, maxAgeMs = 0, force = true)
+        val text = f.readText()
+        val json = try { JSONObject(text) } catch (e: Exception) { throw IOException("Server did not return Xtream data") }
+        val info = json.optJSONObject("user_info") ?: throw IOException("Server did not return Xtream data")
+        if (info.optInt("auth", 1) == 0) throw IOException("Login rejected by ${cfg.name}")
+        val status = info.optString("status", "Active")
+        if (!status.equals("Active", ignoreCase = true)) throw IOException("${cfg.name} account is $status")
+    }
+
+    private fun categories(action: String, force: Boolean): Map<String, String> {
+        val out = HashMap<String, String>()
+        val f = cache.fetch(api(action), ua, CACHE_MS, force)
+        f.inputStream().use { input ->
+            JsonStream.forEachObject(input) { m ->
+                val id = m["category_id"] ?: return@forEachObject
+                out[id] = m["category_name"] ?: id
+            }
+        }
+        return out
+    }
+
+    fun liveChannels(force: Boolean): List<RawChannel> {
+        val cats = categories("get_live_categories", force)
+        val out = ArrayList<RawChannel>()
+        val f = cache.fetch(api("get_live_streams"), ua, CACHE_MS, force)
+        f.inputStream().use { input ->
+            JsonStream.forEachObject(input) { m ->
+                val id = m["stream_id"] ?: return@forEachObject
+                out.add(
+                    RawChannel(
+                        providerId = cfg.id,
+                        name = m["name"]?.trim().orEmpty().ifEmpty { "Channel $id" },
+                        logo = m["stream_icon"]?.takeIf { it.startsWith("http") },
+                        group = m["category_id"]?.let { cats[it] },
+                        epgId = m["epg_channel_id"]?.takeIf { it.isNotBlank() },
+                        number = m["num"]?.toDoubleOrNull()?.toInt(),
+                        url = liveUrl(id),
+                        catchup = m["tv_archive"] == "1",
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun movies(force: Boolean): List<VodItem> {
+        val cats = categories("get_vod_categories", force)
+        val out = ArrayList<VodItem>()
+        val f = cache.fetch(api("get_vod_streams"), ua, CACHE_MS, force)
+        f.inputStream().use { input ->
+            JsonStream.forEachObject(input) { m ->
+                val id = m["stream_id"] ?: return@forEachObject
+                val rawName = m["name"]?.trim().orEmpty()
+                val year = m["year"]?.takeIf { it.length == 4 }
+                    ?: Regex("""\((\d{4})\)""").find(rawName)?.groupValues?.get(1)
+                out.add(
+                    VodItem(
+                        key = ChannelMatcher.vodKey(rawName, year),
+                        providerId = cfg.id,
+                        name = rawName.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").ifEmpty { "Film $id" },
+                        poster = m["stream_icon"]?.takeIf { it.startsWith("http") },
+                        category = m["category_id"]?.let { cats[it] },
+                        rating = m["rating"]?.takeIf { it.isNotBlank() && it != "0" },
+                        year = year,
+                        added = m["added"]?.toLongOrNull() ?: 0L,
+                        streamId = id,
+                        sources = listOf(source(movieUrl(id, m["container_extension"]))),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun series(force: Boolean): List<SeriesItem> {
+        val cats = categories("get_series_categories", force)
+        val out = ArrayList<SeriesItem>()
+        val f = cache.fetch(api("get_series"), ua, CACHE_MS, force)
+        f.inputStream().use { input ->
+            JsonStream.forEachObject(input) { m ->
+                val id = m["series_id"] ?: return@forEachObject
+                val name = m["name"]?.trim().orEmpty().ifEmpty { "Series $id" }
+                val year = (m["releaseDate"] ?: m["release_date"] ?: m["year"])?.take(4)?.takeIf { it.all(Char::isDigit) && it.length == 4 }
+                out.add(
+                    SeriesItem(
+                        key = "s:" + ChannelMatcher.normalize(name.replace(Regex("""\(\d{4}\)"""), "")),
+                        providerId = cfg.id,
+                        name = name.replace(Regex("""\s*\(\d{4}\)\s*$"""), ""),
+                        cover = m["cover"]?.takeIf { it.startsWith("http") },
+                        backdrop = m["backdrop_path"]?.takeIf { it.startsWith("http") },
+                        plot = m["plot"]?.takeIf { it.isNotBlank() },
+                        genre = m["genre"]?.takeIf { it.isNotBlank() },
+                        year = year,
+                        rating = m["rating"]?.takeIf { it.isNotBlank() && it != "0" },
+                        category = m["category_id"]?.let { cats[it] },
+                        added = m["last_modified"]?.toLongOrNull() ?: 0L,
+                        seriesId = id,
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun movieDetail(item: VodItem): MovieDetail {
+        val id = item.streamId ?: return MovieDetail(item, null, null, item.year, null, null, null, null)
+        val f = cache.fetch(api("get_vod_info", "&vod_id=$id"), ua, CACHE_MS)
+        val json = JSONObject(f.readText())
+        val info = json.optJSONObject("info") ?: JSONObject()
+        return MovieDetail(
+            item = item,
+            plot = info.str("plot") ?: info.str("description"),
+            genre = info.str("genre"),
+            year = item.year ?: info.str("releasedate")?.take(4),
+            durationSecs = info.optInt("duration_secs", 0).takeIf { it > 0 },
+            backdrop = info.firstUrl("backdrop_path") ?: info.str("movie_image"),
+            cast = info.str("cast") ?: info.str("actors"),
+            director = info.str("director"),
+        )
+    }
+
+    fun seriesDetail(item: SeriesItem): SeriesDetail {
+        val id = item.seriesId ?: return SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, emptyMap())
+        val f = cache.fetch(api("get_series_info", "&series_id=$id"), ua, 6 * HOUR)
+        val json = JSONObject(f.readText())
+        val info = json.optJSONObject("info") ?: JSONObject()
+        val seasons = sortedMapOf<Int, MutableList<Episode>>()
+
+        fun addEpisode(o: JSONObject, seasonHint: Int?) {
+            val epId = o.str("id") ?: return
+            val season = o.optInt("season", seasonHint ?: 1).takeIf { it > 0 } ?: (seasonHint ?: 1)
+            val num = o.optInt("episode_num", 0).takeIf { it > 0 } ?: ((seasons[season]?.size ?: 0) + 1)
+            val ei = o.optJSONObject("info") ?: JSONObject()
+            seasons.getOrPut(season) { ArrayList() }.add(
+                Episode(
+                    key = "${item.key}:$season:$num",
+                    season = season,
+                    episode = num,
+                    title = cleanEpisodeTitle(o.str("title"), item.name, num),
+                    durationSecs = ei.optInt("duration_secs", 0).takeIf { it > 0 },
+                    image = ei.str("movie_image")?.takeIf { it.startsWith("http") },
+                    plot = ei.str("plot"),
+                    source = source(episodeUrl(epId, o.str("container_extension"))),
+                )
+            )
+        }
+
+        when (val eps = json.opt("episodes")) {
+            is JSONObject -> eps.keys().forEach { k ->
+                val arr = eps.optJSONArray(k) ?: return@forEach
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { addEpisode(it, k.toIntOrNull()) }
+            }
+            is JSONArray -> for (i in 0 until eps.length()) {
+                when (val el = eps.opt(i)) {
+                    is JSONArray -> for (j in 0 until el.length()) el.optJSONObject(j)?.let { addEpisode(it, i + 1) }
+                    is JSONObject -> addEpisode(el, null)
+                }
+            }
+        }
+        seasons.values.forEach { list -> list.sortBy { it.episode } }
+        return SeriesDetail(
+            item = item,
+            plot = info.str("plot") ?: item.plot,
+            genre = info.str("genre") ?: item.genre,
+            year = item.year ?: (info.str("releaseDate") ?: info.str("release_date"))?.take(4),
+            backdrop = info.firstUrl("backdrop_path") ?: item.backdrop ?: info.str("cover"),
+            seasons = seasons,
+        )
+    }
+
+    companion object {
+        const val HOUR = 60 * 60 * 1000L
+        const val CACHE_MS = 12 * HOUR
+
+        fun normalizeBase(input: String): String {
+            var s = input.trim()
+            if (!s.startsWith("http://", true) && !s.startsWith("https://", true)) s = "http://$s"
+            s = s.substringBefore("/player_api.php").substringBefore("/get.php").substringBefore("/xmltv.php")
+            return s.trimEnd('/')
+        }
+
+        private fun cleanEpisodeTitle(raw: String?, show: String, num: Int): String {
+            var t = raw?.trim().orEmpty()
+            // Many panels use "Show Name - S01E02 - Title"
+            t = t.replace(Regex("""^.*?[Ss]\d{1,2}\s*[Ee]\d{1,3}\s*[-:.]?\s*"""), "")
+            if (t.startsWith(show, ignoreCase = true)) t = t.substring(show.length).trim(' ', '-', ':')
+            return t.ifBlank { "Episode $num" }
+        }
+    }
+}
+
+/** org.json returns "null" for JSON nulls with optString; this returns real nulls. */
+internal fun JSONObject.str(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val v = opt(key)
+    if (v is JSONArray || v is JSONObject) return null
+    return v?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+}
+
+internal fun JSONObject.firstUrl(key: String): String? {
+    val v = opt(key)
+    return when (v) {
+        is JSONArray -> (0 until v.length()).map { v.optString(it) }.firstOrNull { it.startsWith("http") }
+        is String -> v.takeIf { it.startsWith("http") }
+        else -> null
+    }
+}

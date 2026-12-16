@@ -1,0 +1,303 @@
+package com.bscott.glasstv.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Design tokens from the v3 mockups. Fire TV renders 1920×1080 at 2x density,
+ * so mockup pixels ÷ 2 = dp (e.g. 96px overscan = 48dp, 22px text = 11sp).
+ */
+object G {
+    val Bg = Color(0xFF0B0D12)
+    val Glass = Color(0xA60F131B)          // ~65% dark tint
+    val GlassStrong = Color(0xD90C1017)    // panels over live video
+    val GlassFocused = Color(0xCC1F2633)
+    val Chip = Color(0xFF181C24)
+    val Edge = Color(0x1FFFFFFF)
+    val Text = Color(0xFFF5F7FA)
+    val TextDim = Color(0xB8E6EAF0)
+    val TextFaint = Color(0x80E6EAF0)
+    val Accent = Color(0xFF4C8DFF)
+    val Live = Color(0xFFFF4B4B)
+    val Track = Color(0x33FFFFFF)
+
+    val SafeH = 56.dp
+    val SafeV = 48.dp
+}
+
+fun Modifier.glass(corner: Dp = 14.dp, tint: Color = G.Glass): Modifier {
+    val shape = RoundedCornerShape(corner)
+    return this
+        .clip(shape)
+        .background(tint)
+        .background(Brush.verticalGradient(listOf(Color(0x14FFFFFF), Color.Transparent)))
+        .border(1.dp, G.Edge, shape)
+}
+
+/** D-pad select → click (fires on key-up, only if key-down happened here), long-press, and Menu key. */
+fun Modifier.tvKeys(
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
+    state: KeyState,
+): Modifier = this.onKeyEvent { e ->
+    val select = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+    when {
+        select && e.type == KeyEventType.KeyDown -> {
+            if (e.nativeKeyEvent.repeatCount == 0) {
+                state.pressed = true
+                state.longFired = false
+            } else if (onLongClick != null && state.pressed && !state.longFired && e.nativeKeyEvent.isLongPress) {
+                state.longFired = true
+                onLongClick()
+            }
+            true
+        }
+        select && e.type == KeyEventType.KeyUp -> {
+            if (state.pressed && !state.longFired) onClick()
+            state.pressed = false
+            true
+        }
+        e.key == Key.Menu && onMenu != null -> {
+            if (e.type == KeyEventType.KeyUp) onMenu()
+            true
+        }
+        else -> false
+    }
+}
+
+class KeyState {
+    var pressed = false
+    var longFired = false
+}
+
+/**
+ * The single focus treatment used everywhere: 1.08× scale, brighter dark glass,
+ * crisp 2dp white inner edge and a soft outer glow. Nothing else glows.
+ */
+@Composable
+fun FocusCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    corner: Dp = 12.dp,
+    focusedScale: Float = 1.08f,
+    tint: Color = G.Glass,
+    focusedTint: Color = G.GlassFocused,
+    onFocus: () -> Unit = {},
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
+    content: @Composable BoxScope.(focused: Boolean) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val keyState = remember { KeyState() }
+    val scale by animateFloatAsState(if (focused) focusedScale else 1f, tween(140), label = "focusScale")
+    val shape = RoundedCornerShape(corner)
+    Box(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .drawBehind {
+                if (focused) {
+                    val r = corner.toPx()
+                    for ((grow, alpha) in listOf(3.dp to 0.22f, 7.dp to 0.09f, 12.dp to 0.04f)) {
+                        val g = grow.toPx()
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = alpha),
+                            topLeft = Offset(-g, -g),
+                            size = Size(size.width + 2 * g, size.height + 2 * g),
+                            cornerRadius = CornerRadius(r + g),
+                            style = Stroke(width = 4.dp.toPx()),
+                        )
+                    }
+                }
+            }
+            .clip(shape)
+            .background(if (focused) focusedTint else tint)
+            .background(Brush.verticalGradient(listOf(Color(if (focused) 0x24FFFFFF else 0x12FFFFFF), Color.Transparent)))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else G.Edge, shape)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged {
+                if (focused != it.isFocused) onFocusChanged?.invoke(it.isFocused)
+                focused = it.isFocused
+                if (it.isFocused) onFocus()
+            }
+            .tvKeys(onClick, onLongClick, onMenu, keyState)
+            .focusable(),
+    ) { content(focused) }
+}
+
+@Composable
+fun T(
+    text: String,
+    size: TextUnit = 13.sp,
+    modifier: Modifier = Modifier,
+    color: Color = G.Text,
+    weight: FontWeight = FontWeight.Normal,
+    maxLines: Int = 1,
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontSize = size,
+        fontWeight = weight,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        lineHeight = size * 1.25f,
+    )
+}
+
+/** Channel logos always sit in the same neutral dark chip, never floating. */
+@Composable
+fun LogoChip(url: String?, name: String, size: Dp = 32.dp, modifier: Modifier = Modifier) {
+    val painter = rememberAsyncImagePainter(url)
+    val loaded = painter.state is AsyncImagePainter.State.Success
+    Box(
+        modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.22f))
+            .background(G.Chip)
+            .border(1.dp, G.Edge, RoundedCornerShape(size * 0.22f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!loaded) {
+            T(initials(name), size = (size.value * 0.34f).sp, color = G.TextDim, weight = FontWeight.SemiBold)
+        }
+        if (url != null) {
+            Image(
+                painter = painter,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.padding(size * 0.14f).fillMaxWidth().fillMaxHeight(),
+            )
+        }
+    }
+}
+
+fun initials(name: String): String =
+    name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "TV" }
+
+@Composable
+fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, height: Dp = 3.dp, color: Color = G.Accent) {
+    Box(modifier.height(height).clip(RoundedCornerShape(height)).background(G.Track)) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .clip(RoundedCornerShape(height))
+                .background(color)
+        )
+    }
+}
+
+@Composable
+fun Pill(text: String, dot: Color? = null, modifier: Modifier = Modifier, size: TextUnit = 10.sp) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x66000000))
+            .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(50))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (dot != null) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(4.dp))
+        }
+        T(text, size = size, weight = FontWeight.Medium)
+    }
+}
+
+/** Current time that ticks on the minute. */
+@Composable
+fun rememberNow(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val t = System.currentTimeMillis()
+            delay(60_000 - t % 60_000 + 50)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+private val hm = SimpleDateFormat("HH:mm", Locale.UK)
+fun hhmm(ms: Long): String = synchronized(hm) { hm.format(Date(ms)) }
+
+@Composable
+fun Clock(modifier: Modifier = Modifier) {
+    T(hhmm(rememberNow()), size = 15.sp, modifier = modifier, weight = FontWeight.Medium)
+}
+
+fun formatDuration(secs: Int?): String? {
+    if (secs == null || secs <= 0) return null
+    val m = secs / 60
+    return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}min"
+}
+
+fun formatMsLeft(positionMs: Long, durationMs: Long): String {
+    val left = ((durationMs - positionMs) / 60_000).coerceAtLeast(1)
+    return "$left min left"
+}
+
+fun requestFocusSafely(fr: FocusRequester) {
+    runCatching { fr.requestFocus() }
+}

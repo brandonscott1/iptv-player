@@ -1,0 +1,225 @@
+package com.bscott.glasstv.data
+
+import android.content.Context
+import android.util.Log
+import android.util.Xml
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+data class Catalogue(
+    val loading: Boolean = false,
+    val status: String = "",
+    val errors: List<String> = emptyList(),
+    val channels: List<Channel> = emptyList(),
+    val channelGroups: List<String> = emptyList(),
+    val movies: List<VodItem> = emptyList(),
+    val movieCategories: List<String> = emptyList(),
+    val series: List<SeriesItem> = emptyList(),
+    val seriesCategories: List<String> = emptyList(),
+    val epgLoading: Boolean = false,
+    /** Channel key → programmes sorted by start time. */
+    val epg: Map<String, List<Programme>> = emptyMap(),
+) {
+    val channelByKey: Map<String, Channel> by lazy { channels.associateBy { it.key } }
+    val movieByKey: Map<String, VodItem> by lazy { movies.associateBy { it.key } }
+    val seriesByKey: Map<String, SeriesItem> by lazy { series.associateBy { it.key } }
+
+    fun programmes(channel: Channel): List<Programme> = epg[channel.key].orEmpty()
+
+    fun nowNext(channel: Channel, now: Long = System.currentTimeMillis()): Pair<Programme?, Programme?> {
+        val list = programmes(channel)
+        val i = list.indexOfFirst { it.end > now }
+        if (i < 0) return null to null
+        val cur = list[i].takeIf { it.start <= now }
+        val next = if (cur != null) list.getOrNull(i + 1) else list[i]
+        return cur to next
+    }
+}
+
+/** Loads every provider, merges them, and keeps the EPG. Single app-wide instance. */
+class Repository(private val context: Context) {
+
+    val store = Store(context)
+    private val cache = DiskCache(File(context.cacheDir, "http"))
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _catalogue = MutableStateFlow(Catalogue())
+    val catalogue: StateFlow<Catalogue> = _catalogue
+
+    private var loadJob: Job? = null
+    private val m3uEpgUrls = HashMap<String, String>()
+
+    fun newProviderId(): String = UUID.randomUUID().toString().take(8)
+
+    fun refresh(force: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = scope.launch { load(force) }
+    }
+
+    /** Checks a provider can be reached before saving it. Returns an error message or null. */
+    suspend fun testProvider(cfg: ProviderConfig): String? = withContext(Dispatchers.IO) {
+        try {
+            when (cfg.type) {
+                ProviderType.XTREAM -> XtreamClient(cfg, cache).verify()
+                ProviderType.M3U -> {
+                    val f = cache.fetch(cfg.url.trim(), cfg.userAgent, 0, force = true)
+                    val head = DiskCache.openMaybeGzip(f).bufferedReader().use { it.readLine() }.orEmpty()
+                    if (!head.contains("#EXTM3U") && !head.contains("#EXTINF")) return@withContext "That URL is not an M3U playlist"
+                }
+            }
+            null
+        } catch (e: Exception) {
+            e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    private suspend fun load(force: Boolean) {
+        val providers = store.providers.value
+        if (providers.isEmpty()) {
+            _catalogue.value = Catalogue(status = "Add a provider in Settings")
+            return
+        }
+        _catalogue.update { it.copy(loading = true, status = "Loading channels…", errors = emptyList()) }
+
+        val errors = ArrayList<String>()
+        val liveByProvider = ArrayList<Pair<ProviderConfig, List<RawChannel>>>()
+        val allMovies = ArrayList<VodItem>()
+        val allSeries = ArrayList<SeriesItem>()
+
+        for (cfg in providers) {
+            _catalogue.update { it.copy(status = "Loading ${cfg.name}…") }
+            try {
+                when (cfg.type) {
+                    ProviderType.XTREAM -> {
+                        val x = XtreamClient(cfg, cache)
+                        liveByProvider.add(cfg to x.liveChannels(force))
+                        runCatching { allMovies.addAll(x.movies(force)) }
+                            .onFailure { errors.add("${cfg.name}: films unavailable (${it.message})") }
+                        runCatching { allSeries.addAll(x.series(force)) }
+                            .onFailure { errors.add("${cfg.name}: series unavailable (${it.message})") }
+                    }
+                    ProviderType.M3U -> {
+                        val f = cache.fetch(cfg.url.trim(), cfg.userAgent, XtreamClient.CACHE_MS, force)
+                        val result = DiskCache.openMaybeGzip(f).bufferedReader().use { M3uParser.parse(it, cfg) }
+                        liveByProvider.add(cfg to result.channels)
+                        allMovies.addAll(result.movies)
+                        allSeries.addAll(result.series)
+                        result.epgUrl?.let { m3uEpgUrls[cfg.id] = it }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Provider ${cfg.name} failed", e)
+                errors.add("${cfg.name}: ${e.message ?: "could not load"}")
+            }
+        }
+
+        val channels = ChannelMatcher.merge(liveByProvider)
+        val groups = channels.mapNotNull { it.group }.distinct()
+        val movies = mergeMovies(allMovies)
+        val series = allSeries.distinctBy { it.key }
+
+        val old = _catalogue.value
+        _catalogue.value = Catalogue(
+            loading = false,
+            status = if (channels.isEmpty() && errors.isNotEmpty()) "Couldn't load any channels" else "",
+            errors = errors,
+            channels = channels,
+            channelGroups = groups,
+            movies = movies,
+            movieCategories = movies.mapNotNull { it.category }.distinct(),
+            series = series,
+            seriesCategories = series.mapNotNull { it.category }.distinct(),
+            epgLoading = true,
+            epg = if (old.channels.isNotEmpty()) old.epg else emptyMap(),
+        )
+        loadEpg(providers, channels, force)
+    }
+
+    /** Same film on several providers → one item, sources in provider priority order. */
+    private fun mergeMovies(all: List<VodItem>): List<VodItem> {
+        val map = LinkedHashMap<String, VodItem>()
+        for (m in all) {
+            val existing = map[m.key]
+            map[m.key] = if (existing == null) m else existing.copy(
+                sources = existing.sources + m.sources,
+                poster = existing.poster ?: m.poster,
+                rating = existing.rating ?: m.rating,
+            )
+        }
+        return map.values.sortedByDescending { it.added }
+    }
+
+    private suspend fun loadEpg(providers: List<ProviderConfig>, channels: List<Channel>, force: Boolean) {
+        val now = System.currentTimeMillis()
+        val parser = XmltvParser(from = now - 6 * XtreamClient.HOUR, to = now + 36 * XtreamClient.HOUR)
+        val programmes = HashMap<String, MutableList<Programme>>()
+        val names = HashMap<String, String>()
+
+        val urls = providers.mapNotNull { cfg ->
+            val url = cfg.epgUrl.trim().ifEmpty {
+                when (cfg.type) {
+                    ProviderType.XTREAM -> XtreamClient(cfg, cache).xmltvUrl
+                    ProviderType.M3U -> m3uEpgUrls[cfg.id].orEmpty()
+                }
+            }
+            if (url.isBlank()) null else url to cfg
+        }.distinctBy { it.first }
+
+        for ((url, cfg) in urls) {
+            _catalogue.update { it.copy(status = "Loading guide from ${cfg.name}…") }
+            try {
+                val f = cache.fetch(url, cfg.userAgent, 8 * XtreamClient.HOUR, force)
+                DiskCache.openMaybeGzip(f).use { input ->
+                    val xpp = Xml.newPullParser()
+                    xpp.setInput(input, null)
+                    val local = HashMap<String, MutableList<Programme>>()
+                    parser.parse(xpp, local, names)
+                    // Earlier (higher-priority) providers win for the same EPG id.
+                    local.forEach { (id, list) -> programmes.putIfAbsent(id, list) }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "EPG ${cfg.name} failed", e)
+            }
+        }
+
+        val byChannel = HashMap<String, List<Programme>>()
+        for (ch in channels) {
+            val ids = ch.epgIds.map { it.lowercase() } + listOfNotNull(names[ch.key])
+            val list = ids.firstNotNullOfOrNull { id -> programmes[id]?.takeIf { it.isNotEmpty() } } ?: continue
+            byChannel[ch.key] = list.sortedBy { it.start }.distinctBy { it.start }
+        }
+        _catalogue.update { it.copy(epg = byChannel, epgLoading = false, status = "") }
+    }
+
+    suspend fun movieDetail(item: VodItem): MovieDetail = withContext(Dispatchers.IO) {
+        val cfg = store.providers.value.firstOrNull { it.id == item.providerId }
+        if (cfg == null || cfg.type != ProviderType.XTREAM || item.streamId == null) {
+            MovieDetail(item, null, null, item.year, null, null, null, null)
+        } else {
+            runCatching { XtreamClient(cfg, cache).movieDetail(item) }
+                .getOrElse { MovieDetail(item, null, null, item.year, null, null, null, null) }
+        }
+    }
+
+    suspend fun seriesDetail(item: SeriesItem): SeriesDetail = withContext(Dispatchers.IO) {
+        item.m3uEpisodes?.let { eps ->
+            return@withContext SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, eps.groupBy { it.season }.toSortedMap())
+        }
+        val cfg = store.providers.value.firstOrNull { it.id == item.providerId }
+            ?: return@withContext SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, emptyMap())
+        XtreamClient(cfg, cache).seriesDetail(item)
+    }
+
+    fun clearCache() = cache.clear()
+
+    companion object { private const val TAG = "Repository" }
+}

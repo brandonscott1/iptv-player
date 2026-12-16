@@ -1,0 +1,433 @@
+package com.bscott.glasstv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.bscott.glasstv.GlassApp
+import com.bscott.glasstv.data.Episode
+import com.bscott.glasstv.data.MovieDetail
+import com.bscott.glasstv.data.SeriesDetail
+import com.bscott.glasstv.data.WatchProgress
+
+// ---------------------------------------------------------------- grids
+
+data class PosterEntry(val key: String, val title: String, val image: String?, val meta: String?, val category: String?)
+
+@Composable
+fun PosterGridScreen(
+    title: String,
+    entries: List<PosterEntry>,
+    categories: List<String>,
+    loading: Boolean,
+    onOpen: (PosterEntry) -> Unit,
+) {
+    var category by rememberSaveable { mutableStateOf("All") }
+    var lastIndex by rememberSaveable { mutableIntStateOf(0) }
+    val shown = remember(entries, category) {
+        if (category == "All") entries else entries.filter { it.category == category }
+    }
+    val gridState = rememberLazyGridState()
+    val restoreFr = remember { FocusRequester() }
+    LaunchedEffect(shown.size) {
+        if (shown.isNotEmpty()) {
+            val idx = lastIndex.coerceIn(0, shown.lastIndex)
+            if (idx > 0) gridState.scrollToItem(idx)
+            withFrameNanos { }
+            requestFocusSafely(restoreFr)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(G.Bg).padding(top = G.SafeV)) {
+        Row(Modifier.padding(horizontal = G.SafeH), verticalAlignment = Alignment.CenterVertically) {
+            T(title, size = 26.sp, weight = FontWeight.Bold)
+            Spacer(Modifier.width(12.dp))
+            T("${shown.size}", size = 13.sp, color = G.TextFaint)
+            Spacer(Modifier.weight(1f))
+            Clock()
+        }
+        CategoryChips(listOf("All") + categories.filter { it != "All" }, category) { category = it; lastIndex = 0 }
+        if (shown.isEmpty()) {
+            T(if (loading) "Loading…" else "Nothing here yet.", size = 14.sp, color = G.TextDim, modifier = Modifier.padding(horizontal = G.SafeH, vertical = 20.dp))
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(7),
+            state = gridState,
+            contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 10.dp, bottom = G.SafeV),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(shown, key = { _, e -> e.key }) { i, e ->
+                PosterCard(
+                    e,
+                    focusRequester = if (i == lastIndex.coerceIn(0, shown.lastIndex)) restoreFr else null,
+                    onFocus = { lastIndex = i },
+                    onClick = { onOpen(e) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CategoryChips(items: List<String>, selected: String, onSelect: (String) -> Unit) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = G.SafeH, vertical = 10.dp),
+    ) {
+        items(items.distinct(), key = { it }) { c ->
+            FocusCard(onClick = { onSelect(c) }, corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp)) {
+                Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (c == selected) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(G.Accent))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    T(c, size = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterCard(e: PosterEntry, focusRequester: FocusRequester?, onFocus: () -> Unit, onClick: () -> Unit) {
+    Column {
+        FocusCard(
+            onClick = onClick,
+            onFocus = onFocus,
+            focusRequester = focusRequester,
+            corner = 10.dp,
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+        ) {
+            Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
+                T(e.title, size = 12.sp, color = G.TextDim, maxLines = 4)
+            }
+            AsyncImage(model = e.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(5.dp))
+        T(e.title, size = 11.sp, weight = FontWeight.Medium)
+        e.meta?.let { T(it, size = 10.sp, color = G.TextFaint) }
+    }
+}
+
+@Composable
+fun FilmsScreen(nav: Navigator) {
+    val cat by GlassApp.repo.catalogue.collectAsState()
+    val entries = remember(cat.movies) {
+        cat.movies.map { PosterEntry(it.key, it.name, it.poster, listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null }, it.category) }
+    }
+    PosterGridScreen("Films", entries, cat.movieCategories, cat.loading) { nav.go(Route.Film(it.key)) }
+}
+
+@Composable
+fun SeriesListScreen(nav: Navigator) {
+    val cat by GlassApp.repo.catalogue.collectAsState()
+    val entries = remember(cat.series) {
+        cat.series.map { PosterEntry(it.key, it.name, it.cover, listOfNotNull(it.year, it.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null }, it.category) }
+    }
+    PosterGridScreen("Series", entries, cat.seriesCategories, cat.loading) { nav.go(Route.SeriesInfo(it.key)) }
+}
+
+// ---------------------------------------------------------------- shared detail layout
+
+@Composable
+private fun DetailBackdrop(image: String?) {
+    AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF00B0D12), 0.45f to Color(0x990B0D12), 1f to Color(0x1A0B0D12))))
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x330B0D12), 0.6f to Color(0x660B0D12), 1f to Color(0xF20B0D12))))
+}
+
+@Composable
+fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, focusRequester: FocusRequester? = null, modifier: Modifier = Modifier) {
+    FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 22.dp, modifier = modifier.height(42.dp)) {
+        Row(Modifier.fillMaxHeight().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            T(label, size = 14.sp, weight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun OutlineBadge(text: String) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(Color.Transparent)
+            .padding(0.dp)
+    ) {
+        Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0x22FFFFFF)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+            T(text, size = 11.sp, weight = FontWeight.Medium)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- film detail
+
+@Composable
+fun FilmDetailScreen(nav: Navigator, key: String) {
+    val repo = GlassApp.repo
+    val cat by repo.catalogue.collectAsState()
+    val progressMap by repo.store.progress.collectAsState()
+    val item = cat.movieByKey[key]
+    if (item == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("This film is no longer available.", size = 16.sp) }
+        return
+    }
+    val detail by produceState<MovieDetail?>(null, item.key) { value = repo.movieDetail(item) }
+    val progress: WatchProgress? = progressMap["m:${item.key}"]
+    val playFr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(playFr) }
+
+    fun play(fromStart: Boolean) {
+        nav.go(
+            Route.Play(
+                PlayRequest(
+                    progressKey = "m:${item.key}", kind = "movie", title = item.name,
+                    subtitle = listOfNotNull(item.year, detail?.genre?.split(',')?.firstOrNull()?.trim()).joinToString(" · "),
+                    image = detail?.backdrop ?: item.poster, sources = item.sources, refKey = item.key,
+                    startMs = if (fromStart || progress == null || progress.watched) 0 else progress.positionMs,
+                )
+            )
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        DetailBackdrop(detail?.backdrop ?: item.poster)
+        Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
+            Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
+            Spacer(Modifier.height(36.dp))
+            T(item.name, size = 34.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 560.dp))
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val meta = listOfNotNull(item.year ?: detail?.year, detail?.genre, formatDuration(detail?.durationSecs)).joinToString("  ·  ")
+                if (meta.isNotBlank()) T(meta, size = 13.sp, color = G.TextDim)
+                item.rating?.let { OutlineBadge("★ $it") }
+                if (item.sources.size > 1) OutlineBadge("${item.sources.size} providers")
+            }
+            Spacer(Modifier.height(10.dp))
+            T(detail?.plot ?: if (detail == null) "Loading details…" else "", size = 13.sp, maxLines = 4, modifier = Modifier.widthIn(max = 520.dp))
+            detail?.cast?.let { T("Cast: $it", size = 11.sp, color = G.TextFaint, maxLines = 1, modifier = Modifier.widthIn(max = 520.dp).padding(top = 6.dp)) }
+            Spacer(Modifier.height(22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                val resumable = progress != null && !progress.watched && progress.positionMs > 0
+                ActionButton(
+                    if (resumable) "Resume · ${formatMsLeft(progress!!.positionMs, progress.durationMs)}" else "Play",
+                    Icons.Filled.PlayArrow, { play(false) }, playFr,
+                )
+                if (resumable) ActionButton("Start over", Icons.Filled.Replay, { play(true) })
+            }
+            if (progress != null && !progress.watched) {
+                Spacer(Modifier.height(12.dp))
+                ProgressLine(progress.fraction, Modifier.width(240.dp))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- series detail
+
+@Composable
+fun SeriesDetailScreen(nav: Navigator, key: String) {
+    val repo = GlassApp.repo
+    val cat by repo.catalogue.collectAsState()
+    val progressMap by repo.store.progress.collectAsState()
+    val item = cat.seriesByKey[key]
+    if (item == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("This series is no longer available.", size = 16.sp) }
+        return
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    val detail by produceState<SeriesDetail?>(null, item.key) {
+        value = try { repo.seriesDetail(item) } catch (e: Exception) { error = e.message ?: "Couldn't load episodes"; null }
+    }
+
+    val seasons = detail?.seasons.orEmpty()
+    val allEpisodes = remember(detail) { seasons.values.flatten() }
+
+    // Resume target: the latest episode touched; if finished, the one after it.
+    val resume: Pair<Episode, WatchProgress?>? = remember(detail, progressMap) {
+        val latest = progressMap.values.filter { it.kind == "episode" && it.refKey == item.key }.maxByOrNull { it.updatedAt }
+        val ep = latest?.let { l -> allEpisodes.firstOrNull { it.season == l.season && it.episode == l.episode } }
+        when {
+            ep == null -> allEpisodes.firstOrNull()?.let { it to null }
+            latest != null && latest.watched -> allEpisodes.getOrNull(allEpisodes.indexOf(ep) + 1)?.let { it to null } ?: (ep to latest)
+            else -> ep to latest
+        }
+    }
+
+    var season by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(detail) {
+        if (season == -1 || season !in seasons.keys) season = resume?.first?.season ?: seasons.keys.firstOrNull() ?: 1
+    }
+    val episodes = seasons[season].orEmpty()
+
+    val resumeFr = remember { FocusRequester() }
+    LaunchedEffect(detail != null) { withFrameNanos { }; requestFocusSafely(resumeFr) }
+
+    fun play(ep: Episode, startMs: Long) {
+        nav.go(
+            Route.Play(
+                PlayRequest(
+                    progressKey = ep.key, kind = "episode", title = item.name,
+                    subtitle = "S${ep.season} E${ep.episode} · ${ep.title}",
+                    image = ep.image ?: detail?.backdrop ?: item.cover,
+                    sources = listOf(ep.source), refKey = item.key,
+                    season = ep.season, episode = ep.episode, startMs = startMs,
+                )
+            )
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        DetailBackdrop(detail?.backdrop ?: item.backdrop ?: item.cover)
+        Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
+            Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
+            Spacer(Modifier.height(16.dp))
+            T(item.name, size = 34.sp, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.widthIn(max = 600.dp))
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val meta = listOfNotNull(
+                    item.year ?: detail?.year,
+                    if (seasons.isNotEmpty()) "${seasons.size} season${if (seasons.size == 1) "" else "s"}" else null,
+                    (detail?.genre ?: item.genre)?.split(',')?.firstOrNull()?.trim(),
+                ).joinToString("  ·  ")
+                if (meta.isNotBlank()) T(meta, size = 13.sp, color = G.TextDim)
+                item.rating?.let { OutlineBadge("★ $it") }
+            }
+            Spacer(Modifier.height(8.dp))
+            T(detail?.plot ?: item.plot ?: "", size = 13.sp, maxLines = 2, modifier = Modifier.widthIn(max = 540.dp))
+            Spacer(Modifier.height(16.dp))
+
+            when {
+                detail == null && error == null -> T("Loading episodes…", size = 13.sp, color = G.TextDim)
+                error != null -> T("Couldn't load episodes: $error", size = 13.sp, color = G.TextDim)
+                resume == null -> T("No episodes found.", size = 13.sp, color = G.TextDim)
+                else -> {
+                    val (ep, prog) = resume
+                    val resuming = prog != null && !prog.watched && prog.positionMs > 0
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ActionButton(
+                            (if (resuming) "Resume" else "Play") + " S${ep.season}E${ep.episode}",
+                            Icons.Filled.PlayArrow,
+                            { play(ep, if (resuming) prog!!.positionMs else 0L) },
+                            resumeFr,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+            if (seasons.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp), modifier = Modifier.weight(1f, fill = false)) {
+                        items(seasons.keys.toList(), key = { it }) { s ->
+                            FocusCard(onClick = { season = s }, corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp)) {
+                                Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (s == season) {
+                                        Box(Modifier.size(6.dp).clip(CircleShape).background(G.Accent))
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    T("Season $s", size = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    T("${episodes.size} episodes", size = 12.sp, color = G.TextDim)
+                }
+                Spacer(Modifier.height(6.dp))
+                val epListState = rememberLazyListState()
+                LazyRow(state = epListState, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    items(episodes, key = { it.key }) { ep ->
+                        val p = progressMap[ep.key]
+                        EpisodeCard(ep, p, detail?.backdrop ?: item.cover, 200.dp) {
+                            play(ep, if (p != null && !p.watched) p.positionMs else 0L)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeCard(ep: Episode, p: WatchProgress?, fallbackImage: String?, width: Dp, onClick: () -> Unit) {
+    FocusCard(onClick = onClick, corner = 10.dp, modifier = Modifier.width(width).height(96.dp)) {
+        AsyncImage(model = ep.image ?: fallbackImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .background(Color(0xB30B0D12))
+                .padding(horizontal = 9.dp, vertical = 6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T("E${ep.episode} · ${ep.title}", size = 12.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                formatDuration(ep.durationSecs)?.let { T(it, size = 11.sp, color = G.TextDim) }
+            }
+            when {
+                p?.watched == true -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                    T("Watched", size = 11.sp, color = G.TextDim)
+                }
+                p != null && p.positionMs > 0 -> {
+                    Spacer(Modifier.height(4.dp))
+                    ProgressLine(p.fraction, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}

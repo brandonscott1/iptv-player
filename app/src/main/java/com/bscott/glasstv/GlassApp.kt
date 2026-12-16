@@ -1,0 +1,41 @@
+package com.bscott.glasstv
+
+import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import com.bscott.glasstv.data.Net
+import com.bscott.glasstv.data.Repository
+import com.bscott.glasstv.player.PlayerController
+
+class GlassApp : Application(), ImageLoaderFactory {
+
+    lateinit var repository: Repository
+        private set
+    lateinit var player: PlayerController
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        repository = Repository(this)
+        player = PlayerController(this)
+        repository.refresh()
+    }
+
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .okHttpClient(Net.client)
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.15).build() }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(150L * 1024 * 1024).build() }
+        .crossfade(false)
+        .respectCacheHeaders(false)
+        .build()
+
+    companion object {
+        lateinit var instance: GlassApp
+            private set
+        val repo: Repository get() = instance.repository
+        val playback: PlayerController get() = instance.player
+    }
+}

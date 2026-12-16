@@ -1,0 +1,107 @@
+package com.bscott.glasstv
+
+import com.bscott.glasstv.data.ChannelMatcher
+import com.bscott.glasstv.data.M3uParser
+import com.bscott.glasstv.data.ProviderConfig
+import com.bscott.glasstv.data.ProviderType
+import com.bscott.glasstv.data.RawChannel
+import com.bscott.glasstv.data.XmltvTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ParsersTest {
+
+    private val a = ProviderConfig("a", "Provider A", ProviderType.M3U, "http://a")
+    private val b = ProviderConfig("b", "Provider B", ProviderType.M3U, "http://b")
+
+    @Test fun normalisesNamesAcrossProviders() {
+        assertEquals(
+            ChannelMatcher.normalize("UK: Sky Sports Main Event FHD"),
+            ChannelMatcher.normalize("Sky Sports Main Event HD"),
+        )
+        assertEquals(
+            ChannelMatcher.normalize("UK | BBC One [1080p]"),
+            ChannelMatcher.normalize("BBC One"),
+        )
+        // "+1" channels must not merge with the main channel.
+        assert(ChannelMatcher.normalize("ITV1 +1") != ChannelMatcher.normalize("ITV1"))
+    }
+
+    @Test fun detectsQuality() {
+        assertEquals("4K", ChannelMatcher.quality("Arena UHD"))
+        assertEquals("FHD", ChannelMatcher.quality("Arena FHD"))
+        assertEquals("HD", ChannelMatcher.quality("Arena HD"))
+        assertNull(ChannelMatcher.quality("Arena"))
+    }
+
+    @Test fun mergesSameChannelIntoOneWithFailoverSources() {
+        val merged = ChannelMatcher.merge(
+            listOf(
+                a to listOf(
+                    RawChannel("a", "UK: Arena 01 HD", null, "Sports", "arena01.uk", 103, "http://a/1", false),
+                    RawChannel("a", "UK: Luma One", null, "News", null, 101, "http://a/2", false),
+                ),
+                b to listOf(
+                    RawChannel("b", "Arena 01 FHD", "http://logo", "Sport", null, 7, "http://b/1", true),
+                    RawChannel("b", "Luma One", null, "News", "luma.uk", 1, "http://b/2", false),
+                    RawChannel("b", "Only On B", null, "Misc", null, 9, "http://b/3", false),
+                ),
+            )
+        )
+        assertEquals(3, merged.size)
+        val arena = merged.first { it.name == "Arena 01 HD" }
+        assertEquals(listOf("http://a/1", "http://b/1"), arena.sources.map { it.url })
+        assertEquals(103, arena.number)
+        assertEquals("FHD", arena.quality)
+        assertEquals("http://logo", arena.logo)
+        assertEquals(listOf(9, 101, 103), merged.map { it.number })
+    }
+
+    @Test fun matchesByEpgIdWhenNamesDiffer() {
+        val merged = ChannelMatcher.merge(
+            listOf(
+                a to listOf(RawChannel("a", "Arena One", null, null, "arena.uk", null, "http://a/1", false)),
+                b to listOf(RawChannel("b", "ARENA-1 Sports", null, null, "ARENA.uk", null, "http://b/1", false)),
+            )
+        )
+        assertEquals(1, merged.size)
+        assertEquals(2, merged[0].sources.size)
+    }
+
+    @Test fun parsesM3u() {
+        val text = """
+            #EXTM3U url-tvg="http://epg/guide.xml.gz"
+            #EXTINF:-1 tvg-id="luma.uk" tvg-logo="http://l/1.png" group-title="News, UK",Luma One HD
+            http://host/live/u/p/1.ts
+            #EXTINF:-1 tvg-logo="http://l/m.png" group-title="Films",Meridian (2024)
+            http://host/movie/u/p/55.mkv
+            #EXTINF:-1 group-title="Series",The Last Light S02 E04
+            http://host/series/u/p/900.mp4
+            #EXTINF:-1 group-title="Series",The Last Light S02 E01
+            http://host/series/u/p/897.mp4
+        """.trimIndent()
+        val r = M3uParser.parse(text.reader().buffered(), a)
+        assertEquals("http://epg/guide.xml.gz", r.epgUrl)
+        assertEquals(1, r.channels.size)
+        assertEquals("News, UK", r.channels[0].group)
+        assertEquals("luma.uk", r.channels[0].epgId)
+        assertEquals(1, r.movies.size)
+        assertEquals("Meridian", r.movies[0].name)
+        assertEquals("2024", r.movies[0].year)
+        assertEquals(1, r.series.size)
+        assertEquals("The Last Light", r.series[0].name)
+        assertEquals(listOf(1, 4), r.series[0].m3uEpisodes!!.map { it.episode })
+    }
+
+    @Test fun parsesXmltvTimes() {
+        val utc = XmltvTime.parse("20261216193000 +0000")
+        val bst = XmltvTime.parse("20260616203000 +0100")
+        assertNotNull(utc)
+        assertEquals(1797449400000L, utc)
+        assertEquals(1781638200000L, bst)
+        assertEquals(utc, XmltvTime.parse("202612161930"))
+        assertNull(XmltvTime.parse("garbage"))
+    }
+}

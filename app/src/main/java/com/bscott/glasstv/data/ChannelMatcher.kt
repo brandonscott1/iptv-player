@@ -1,0 +1,136 @@
+package com.bscott.glasstv.data
+
+/**
+ * Matches the same channel across providers so playback can fail over.
+ *
+ * Providers name channels differently ("UK: Sky Sports Main Event FHD" vs
+ * "Sky Sports Main Event HD"), so the match key strips country prefixes,
+ * quality tags and punctuation. EPG ids are used as a second way to match.
+ */
+object ChannelMatcher {
+
+    private val prefixRe = Regex("""^\s*[a-z]{2,4}\s*[:|]\s*""")
+    private val dashPrefixRe = Regex("""^\s*[a-z]{2,3}\s+-\s+""")
+    private val bracketRe = Regex("""[\[(][^\])]*[\])]""")
+    private val qualityRe = Regex(
+        """\b(uhd|fhd|hd|sd|4k|8k|hevc|h\.?265|h\.?264|1080[pi]?|720p|2160p|50fps|60fps|hdr|raw|backup|vip|multi[- ]?audio|ᴴᴰ|ᵁᴴᴰ|ᶠᴴᴰ)\b"""
+    )
+    private val nonAlnumRe = Regex("""[^a-z0-9]+""")
+
+    fun normalize(name: String): String {
+        var s = name.lowercase()
+        s = s.replace("&", " and ").replace("+", " plus ")
+        s = prefixRe.replace(s, "")
+        s = dashPrefixRe.replace(s, "")
+        s = bracketRe.replace(s, " ")
+        s = qualityRe.replace(s, " ")
+        s = nonAlnumRe.replace(s, "")
+        return s.ifEmpty { name.lowercase().trim() }
+    }
+
+    fun quality(name: String): String? {
+        val n = name.lowercase()
+        return when {
+            Regex("""\b(4k|uhd|2160p)\b|ᵁᴴᴰ""").containsMatchIn(n) -> "4K"
+            Regex("""\b(fhd|1080[pi]?)\b|ᶠᴴᴰ""").containsMatchIn(n) -> "FHD"
+            Regex("""\bhd\b|ᴴᴰ|720p""").containsMatchIn(n) -> "HD"
+            else -> null
+        }
+    }
+
+    private val qualityRank = mapOf("4K" to 3, "FHD" to 2, "HD" to 1)
+
+    /** Removes provider prefixes like "UK: " so names look clean on screen. */
+    fun displayName(name: String): String {
+        val cleaned = name.replace(Regex("""^\s*[A-Za-z]{2,4}\s*[:|]\s*"""), "").trim()
+        return cleaned.ifEmpty { name.trim() }
+    }
+
+    /**
+     * @param providers in priority order: each provider's config and its channels.
+     * @return the merged channel list, numbered by the highest-priority provider's order.
+     */
+    fun merge(providers: List<Pair<ProviderConfig, List<RawChannel>>>): List<Channel> {
+        class Builder(
+            val key: String,
+            var name: String,
+            var logo: String?,
+            val group: String?,
+            val number: Int?,
+            val order: Int,
+        ) {
+            val epgIds = LinkedHashSet<String>()
+            val sources = ArrayList<StreamSource>()
+            val seenUrls = HashSet<String>()
+            var quality: String? = null
+            var catchup = false
+        }
+
+        val byKey = LinkedHashMap<String, Builder>()
+        val byEpg = HashMap<String, Builder>()
+        var order = 0
+
+        for ((cfg, raws) in providers) {
+            val ua = cfg.userAgent
+            for (raw in raws) {
+                val key = normalize(raw.name)
+                val epgRaw = raw.epgId?.trim()?.takeIf { it.isNotEmpty() }
+                val epg = epgRaw?.lowercase()
+                val b = byKey[key]
+                    ?: epg?.let { byEpg[it] }
+                    ?: Builder(
+                        key = key,
+                        name = displayName(raw.name),
+                        logo = raw.logo,
+                        group = raw.group,
+                        number = raw.number,
+                        order = order++,
+                    ).also { byKey[key] = it }
+                if (epgRaw != null && epg != null) {
+                    b.epgIds.add(epgRaw)
+                    byEpg.putIfAbsent(epg, b)
+                }
+                if (b.logo.isNullOrBlank() && !raw.logo.isNullOrBlank()) b.logo = raw.logo
+                val q = quality(raw.name)
+                if (q != null && (qualityRank[q] ?: 0) > (b.quality?.let { qualityRank[it] } ?: 0)) b.quality = q
+                if (raw.catchup) b.catchup = true
+                if (b.seenUrls.add(raw.url)) {
+                    b.sources.add(StreamSource(cfg.id, cfg.name, raw.url, ua))
+                }
+            }
+        }
+
+        // Numbering: keep provider numbers when the primary provider supplies unique ones.
+        val list = byKey.values.sortedBy { it.order }
+        val numbers = list.mapNotNull { it.number }
+        val useProviderNumbers = numbers.size == list.size && numbers.toSet().size == numbers.size
+        var next = if (useProviderNumbers) 0 else 1
+        val used = HashSet<Int>()
+        return list.map { b ->
+            val n = if (useProviderNumbers) b.number!! else {
+                var candidate = b.number?.takeIf { it > 0 && it !in used } ?: next
+                while (candidate in used) candidate++
+                candidate
+            }
+            used.add(n)
+            if (!useProviderNumbers) next = maxOf(next, n + 1)
+            Channel(
+                key = b.key,
+                number = n,
+                name = b.name,
+                logo = b.logo,
+                group = b.group,
+                epgIds = b.epgIds.toList(),
+                sources = b.sources.toList(),
+                quality = b.quality,
+                catchup = b.catchup,
+            )
+        }.sortedBy { it.number }
+    }
+
+    /** Films: same title + year on two providers = one item with two sources. */
+    fun vodKey(name: String, year: String?): String {
+        val base = normalize(name.replace(Regex("""\(\d{4}\)"""), " "))
+        return if (year.isNullOrBlank()) base else "$base-$year"
+    }
+}
