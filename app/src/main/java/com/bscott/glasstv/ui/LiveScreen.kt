@@ -381,7 +381,7 @@ private fun ChannelRow(
         onMenu = onMenu,
         onLongClick = onMenu,
         onFocus = onFocus,
-        onFocusChanged = { focused = it },
+        onFocusChange = { focused = it },
         focusRequester = focusRequester,
         focusedScale = 1.04f,
         corner = 12.dp,

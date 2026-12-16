@@ -140,7 +140,7 @@ fun FocusCard(
     tint: Color = G.Glass,
     focusedTint: Color = G.GlassFocused,
     onFocus: () -> Unit = {},
-    onFocusChanged: ((Boolean) -> Unit)? = null,
+    onFocusChange: ((Boolean) -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onMenu: (() -> Unit)? = null,
     focusRequester: FocusRequester? = null,
@@ -174,7 +174,7 @@ fun FocusCard(
             .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else G.Edge, shape)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
-                if (focused != it.isFocused) onFocusChanged?.invoke(it.isFocused)
+                if (focused != it.isFocused) onFocusChange?.invoke(it.isFocused)
                 focused = it.isFocused
                 if (it.isFocused) onFocus()
             }

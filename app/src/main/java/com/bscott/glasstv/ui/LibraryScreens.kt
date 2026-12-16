@@ -121,12 +121,12 @@ fun PosterGridScreen(
 }
 
 @Composable
-fun CategoryChips(items: List<String>, selected: String, onSelect: (String) -> Unit) {
+fun CategoryChips(options: List<String>, selected: String, onSelect: (String) -> Unit) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = G.SafeH, vertical = 10.dp),
     ) {
-        items(items.distinct(), key = { it }) { c ->
+        items(options.distinct(), key = { it }) { c ->
             FocusCard(onClick = { onSelect(c) }, corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp)) {
                 Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (c == selected) {
