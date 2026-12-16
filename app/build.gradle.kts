@@ -15,6 +15,9 @@ android {
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        // TMDB key comes from the TMDB_API_KEY GitHub secret (empty locally / in tests).
+        val tmdbKey = (System.getenv("TMDB_API_KEY") ?: "").replace("\"", "").trim()
+        buildConfigField("String", "TMDB_KEY", "\"$tmdbKey\"")
     }
 
     // Fixed sideload key so each new APK installs over the previous one.

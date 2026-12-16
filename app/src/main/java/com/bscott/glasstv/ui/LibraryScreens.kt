@@ -59,6 +59,7 @@ import com.bscott.glasstv.GlassApp
 import com.bscott.glasstv.data.Episode
 import com.bscott.glasstv.data.MovieDetail
 import com.bscott.glasstv.data.SeriesDetail
+import com.bscott.glasstv.data.TmdbEpisode
 import com.bscott.glasstv.data.WatchProgress
 
 // ---------------------------------------------------------------- grids
@@ -229,30 +230,33 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                 PlayRequest(
                     progressKey = "m:${item.key}", kind = "movie", title = item.name,
                     subtitle = listOfNotNull(item.year, detail?.genre?.split(',')?.firstOrNull()?.trim()).joinToString(" · "),
-                    image = detail?.backdrop ?: item.poster, sources = item.sources, refKey = item.key,
+                    image = repo.tmdb.value[item.key]?.backdrop ?: detail?.backdrop ?: item.backdrop ?: item.poster, sources = item.sources, refKey = item.key,
                     startMs = if (fromStart || progress == null || progress.watched) 0 else progress.positionMs,
                 )
             )
         )
     }
 
-    val wide = detail?.backdrop ?: item.backdrop
+    val tmdb by produceState(repo.tmdb.value[item.key], item.key) { value = repo.tmdbForMovie(item) }
+    val wide = tmdb?.backdrop ?: detail?.backdrop ?: item.backdrop
+    val posterImg = item.poster ?: tmdb?.poster
+    val runtimeSecs = detail?.durationSecs ?: tmdb?.runtimeMins?.times(60)
     val similar = remember(cat.movies, item.key) {
         val same = cat.movies.filter { it.key != item.key && it.category == item.category }
         (same + cat.movies.filter { it.key != item.key && it !in same }).take(16)
     }
-    val posterOnly = wide == null && item.poster != null
-    val genre = detail?.genre?.split(',')?.firstOrNull()?.trim() ?: item.category
+    val posterOnly = wide == null && posterImg != null
+    val genre = detail?.genre?.split(',')?.firstOrNull()?.trim() ?: item.category ?: tmdb?.genres?.firstOrNull()
     val resumable = progress != null && !progress.watched && progress.positionMs > 0
 
-    FrostedBackdrop(wide ?: item.poster, scrims = if (posterOnly) posterOnlyScrims else detailScrims) {
+    FrostedBackdrop(wide ?: posterImg, scrims = if (posterOnly) posterOnlyScrims else detailScrims) {
         LazyColumn(Modifier.fillMaxSize()) {
             item(key = "hero") {
                 Box(Modifier.fillMaxWidth().height(410.dp)) {
                     if (posterOnly) {
                         // Only a portrait poster: show it as a card on the right rather than stretched.
                         AsyncImage(
-                            model = item.poster,
+                            model = posterImg,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -265,18 +269,18 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                     }
                     Clock(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV, end = G.SafeH))
                     Column(Modifier.align(Alignment.BottomStart).padding(start = G.SafeH, bottom = 22.dp)) {
-                        T(item.name, size = 46.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 600.dp), shadow = ArtShadow)
+                        TitleOrLogo(item.name, tmdb?.logo)
                         Spacer(Modifier.height(4.dp))
                         val meta = listOfNotNull(
-                            item.year ?: detail?.year,
+                            item.year ?: detail?.year ?: tmdb?.year,
                             genre,
-                            formatDuration(detail?.durationSecs),
-                            item.rating?.let { "★ $it" },
+                            formatDuration(runtimeSecs),
+                            (item.rating ?: tmdb?.rating)?.let { "★ $it" },
                         ).joinToString("  ·  ")
                         if (meta.isNotBlank()) T(meta, size = 14.sp, color = G.TextDim, weight = FontWeight.Medium, shadow = ArtShadow)
                         Spacer(Modifier.height(6.dp))
                         T(
-                            detail?.plot ?: item.plot ?: if (detail == null) "Loading details…" else "",
+                            detail?.plot ?: tmdb?.overview ?: item.plot ?: if (detail == null) "Loading details…" else "",
                             size = 14.sp, maxLines = 3, modifier = Modifier.widthIn(max = 540.dp), shadow = ArtShadow,
                         )
                         Spacer(Modifier.height(16.dp))
@@ -304,13 +308,13 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                     T("About", size = 16.sp, weight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                        InfoColumn("Genre", detail?.genre ?: item.category)
-                        InfoColumn("Released", item.year ?: detail?.year)
-                        InfoColumn("Runtime", formatDuration(detail?.durationSecs))
-                        InfoColumn("Rating", item.rating?.let { "★ $it" })
-                        InfoColumn("Director", detail?.director)
+                        InfoColumn("Genre", detail?.genre ?: tmdb?.genres?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: item.category)
+                        InfoColumn("Released", item.year ?: detail?.year ?: tmdb?.year)
+                        InfoColumn("Runtime", formatDuration(runtimeSecs))
+                        InfoColumn("Rating", (item.rating ?: tmdb?.rating)?.let { "★ $it" })
+                        InfoColumn("Director", detail?.director ?: tmdb?.director)
                     }
-                    detail?.cast?.let {
+                    (detail?.cast ?: tmdb?.cast?.takeIf { it.isNotEmpty() }?.joinToString(", "))?.let {
                         Spacer(Modifier.height(12.dp))
                         InfoColumn("Cast", it, maxLines = 2)
                     }
@@ -368,6 +372,11 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
         }
     }
     val episodes = seasons[season].orEmpty()
+    val tmdb by produceState(repo.tmdb.value[item.key], item.key) { value = repo.tmdbForSeries(item) }
+    val tmdbEps by produceState<Map<Int, TmdbEpisode>>(emptyMap(), tmdb?.id, season) {
+        val t = tmdb
+        value = if (t != null && season > 0) repo.tmdbSeason(t, season).associateBy { it.episode } else emptyMap()
+    }
 
     val resumeFr = remember { FocusRequester() }
     LaunchedEffect(detail != null) { withFrameNanos { }; requestFocusSafely(resumeFr) }
@@ -386,11 +395,11 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
         )
     }
 
-    FrostedBackdrop(detail?.backdrop ?: item.backdrop ?: item.cover, scrims = detailScrims) {
+    FrostedBackdrop(tmdb?.backdrop ?: detail?.backdrop ?: item.backdrop ?: item.cover, scrims = detailScrims) {
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
             Row { Spacer(Modifier.weight(1f)); Clock() }
             Spacer(Modifier.height(16.dp))
-            T(item.name, size = 40.sp, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.widthIn(max = 600.dp), shadow = ArtShadow)
+            TitleOrLogo(item.name, tmdb?.logo, logoHeight = 72.dp, textSize = 40.sp)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val meta = listOfNotNull(
@@ -402,7 +411,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                 item.rating?.let { OutlineBadge("★ $it") }
             }
             Spacer(Modifier.height(8.dp))
-            T(detail?.plot ?: item.plot ?: "", size = 14.sp, maxLines = 2, modifier = Modifier.widthIn(max = 540.dp), shadow = ArtShadow)
+            T(detail?.plot ?: item.plot ?: tmdb?.overview ?: "", size = 14.sp, maxLines = 2, modifier = Modifier.widthIn(max = 540.dp), shadow = ArtShadow)
             Spacer(Modifier.height(16.dp))
 
             when {
@@ -447,7 +456,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                 LazyRow(state = epListState, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(episodes, key = { it.key }) { ep ->
                         val p = progressMap[ep.key]
-                        EpisodeCard(ep, p, detail?.backdrop ?: item.cover, 200.dp) {
+                        EpisodeCard(ep, p, tmdbEps[ep.episode], detail?.backdrop ?: item.cover, 200.dp) {
                             play(ep, if (p != null && !p.watched) p.positionMs else 0L)
                         }
                     }
@@ -458,17 +467,20 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
 }
 
 @Composable
-private fun EpisodeCard(ep: Episode, p: WatchProgress?, fallbackImage: String?, width: Dp, onClick: () -> Unit) {
+private fun EpisodeCard(ep: Episode, p: WatchProgress?, extra: TmdbEpisode?, fallbackImage: String?, width: Dp, onClick: () -> Unit) {
+    // Providers often have no stills and titles like "Episode 3": fill both in from TMDB.
+    val title = if (extra?.name != null && Regex("""^(episode|ep\.?)\s*\d+$""", RegexOption.IGNORECASE).matches(ep.title)) extra.name else ep.title
+    val secs = ep.durationSecs ?: extra?.runtimeMins?.times(60)
     FocusCard(onClick = onClick, corner = 10.dp, style = FocusStyle.Lift, tint = G.Chip, modifier = Modifier.width(width).height(96.dp)) {
-        AsyncImage(model = ep.image ?: fallbackImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        AsyncImage(model = ep.image ?: extra?.still ?: fallbackImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .background(Color(0xB30B0D12))
                 .padding(horizontal = 9.dp, vertical = 6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                T("E${ep.episode} · ${ep.title}", size = 12.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                formatDuration(ep.durationSecs)?.let { T(it, size = 11.sp, color = G.TextDim) }
+                T("E${ep.episode} · $title", size = 12.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                formatDuration(secs)?.let { T(it, size = 11.sp, color = G.TextDim) }
             }
             when {
                 p?.watched == true -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {

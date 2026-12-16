@@ -114,6 +114,16 @@ fun SettingsScreen(nav: Navigator) {
     val repo = GlassApp.repo
     val providers by repo.store.providers.collectAsState()
     val cat by repo.catalogue.collectAsState()
+    var tmdbEditing by remember { mutableStateOf(false) }
+    var tmdbStatus by remember { mutableStateOf("Checking…") }
+    var tmdbCheck by remember { mutableStateOf(0) }
+    LaunchedEffect(tmdbCheck) {
+        tmdbStatus = when {
+            repo.tmdbKey().isBlank() -> "Not set up"
+            else -> repo.verifyTmdb()?.let { "Problem: $it" }
+                ?: if (repo.store.tmdbKey.isNotBlank()) "Connected (key entered on this TV)" else "Connected (key built into the app)"
+        }
+    }
     var editing by remember { mutableStateOf<ProviderConfig?>(null) }
     var isNew by remember { mutableStateOf(false) }
 
@@ -212,7 +222,10 @@ fun SettingsScreen(nav: Navigator) {
             ActionButton("Profiles", null, { nav.go(Route.Profiles) })
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
+        FieldRow("TMDB artwork", tmdbStatus) { tmdbEditing = true }
+
+        Spacer(Modifier.height(16.dp))
         Column(Modifier.fillMaxWidth().glass(corner = 14.dp).padding(14.dp)) {
             T("Status", size = 13.sp, weight = FontWeight.SemiBold)
             T(
@@ -228,7 +241,23 @@ fun SettingsScreen(nav: Navigator) {
             cat.errors.forEach { T(it, size = 11.sp, color = Color(0xFFFFB4A8), maxLines = 2) }
             Spacer(Modifier.height(6.dp))
             T("GlassTV ${BuildConfig.VERSION_NAME}", size = 11.sp, color = G.TextFaint)
+            T("Film and series artwork and details from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.", size = 10.sp, color = G.TextFaint, maxLines = 2)
         }
+    }
+
+    if (tmdbEditing) {
+        TextInputDialog(
+            label = "TMDB key or read access token (leave empty to use the built-in key)",
+            initial = repo.store.tmdbKey,
+            keyboardType = KeyboardType.Text,
+            onDone = {
+                repo.store.tmdbKey = it
+                tmdbEditing = false
+                tmdbCheck++
+                repo.refresh()
+            },
+            onCancel = { tmdbEditing = false },
+        )
     }
 }
 

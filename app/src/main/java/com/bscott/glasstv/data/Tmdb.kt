@@ -1,0 +1,177 @@
+package com.bscott.glasstv.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+
+/** Artwork and details from The Movie Database for one film or series. */
+data class TmdbInfo(
+    val id: Int,
+    val tv: Boolean,
+    val title: String,
+    val backdrop: String?,
+    val poster: String?,
+    val logo: String?,
+    val overview: String?,
+    val year: String?,
+    val runtimeMins: Int?,
+    val genres: List<String>,
+    val rating: String?,
+    val cast: List<String>,
+    val director: String?,
+    val seasons: Int?,
+)
+
+data class TmdbEpisode(val season: Int, val episode: Int, val name: String?, val still: String?, val overview: String?, val runtimeMins: Int?)
+
+/**
+ * Minimal TMDB v3 client. Accepts either the short "API Key" (sent as api_key=)
+ * or the long "API Read Access Token" (sent as a Bearer header).
+ * Responses are cached on disk for two weeks, so each title is looked up once.
+ */
+class TmdbClient(private val key: String, private val cache: DiskCache) {
+
+    private val bearer = key.length > 40
+    private val headers: Map<String, String> = if (bearer) mapOf("Authorization" to "Bearer $key") else emptyMap()
+
+    private fun url(path: String, params: Map<String, String> = emptyMap()): String {
+        val all = LinkedHashMap<String, String>()
+        all["language"] = "en-GB"
+        all.putAll(params)
+        if (!bearer) all["api_key"] = key
+        val q = all.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
+        return "$BASE$path?$q"
+    }
+
+    private fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
+        val f = cache.fetch(url(path, params), "", CACHE_MS, headers = headers)
+        return JSONObject(f.readText())
+    }
+
+    /** Checks the key works. Returns an error message or null. */
+    fun verify(): String? = try {
+        val f = cache.fetch(url("/configuration"), "", 0, force = true, headers = headers)
+        if (JSONObject(f.readText()).has("images")) null else "TMDB did not accept the key"
+    } catch (e: IOException) {
+        if (e.message?.contains("401") == true) "TMDB rejected the key" else (e.message ?: "TMDB unreachable")
+    }
+
+    fun movie(name: String, year: String?): TmdbInfo? {
+        val title = cleanTitle(name)
+        if (title.isBlank()) return null
+        val params = mutableMapOf("query" to title, "include_adult" to "false")
+        if (!year.isNullOrBlank()) params["year"] = year
+        var results = get("/search/movie", params).optJSONArray("results") ?: JSONArray()
+        if (results.length() == 0 && !year.isNullOrBlank()) {
+            results = get("/search/movie", mapOf("query" to title, "include_adult" to "false")).optJSONArray("results") ?: JSONArray()
+        }
+        val id = pick(results, title, "title", "release_date", year) ?: return null
+        val d = get("/movie/$id", mapOf("append_to_response" to "images,credits", "include_image_language" to "en,null"))
+        return info(d, tv = false)
+    }
+
+    fun series(name: String, year: String?): TmdbInfo? {
+        val title = cleanTitle(name)
+        if (title.isBlank()) return null
+        val params = mutableMapOf("query" to title, "include_adult" to "false")
+        if (!year.isNullOrBlank()) params["first_air_date_year"] = year
+        var results = get("/search/tv", params).optJSONArray("results") ?: JSONArray()
+        if (results.length() == 0 && !year.isNullOrBlank()) {
+            results = get("/search/tv", mapOf("query" to title, "include_adult" to "false")).optJSONArray("results") ?: JSONArray()
+        }
+        val id = pick(results, title, "name", "first_air_date", year) ?: return null
+        val d = get("/tv/$id", mapOf("append_to_response" to "images,credits", "include_image_language" to "en,null"))
+        return info(d, tv = true)
+    }
+
+    fun season(tvId: Int, season: Int): List<TmdbEpisode> {
+        val d = get("/tv/$tvId/season/$season")
+        val eps = d.optJSONArray("episodes") ?: return emptyList()
+        return (0 until eps.length()).mapNotNull { i ->
+            val e = eps.optJSONObject(i) ?: return@mapNotNull null
+            TmdbEpisode(
+                season = e.optInt("season_number", season),
+                episode = e.optInt("episode_number"),
+                name = e.str("name"),
+                still = e.str("still_path")?.let { IMG + "w780" + it },
+                overview = e.str("overview"),
+                runtimeMins = e.optInt("runtime", 0).takeIf { it > 0 },
+            )
+        }
+    }
+
+    private fun info(d: JSONObject, tv: Boolean): TmdbInfo {
+        val genres = d.optJSONArray("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.str("name") } }.orEmpty()
+        val credits = d.optJSONObject("credits")
+        val cast = credits?.optJSONArray("cast")?.let { a -> (0 until minOf(5, a.length())).mapNotNull { a.optJSONObject(it)?.str("name") } }.orEmpty()
+        val director = credits?.optJSONArray("crew")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.optString("job") == "Director" }?.str("name")
+        } ?: d.optJSONArray("created_by")?.optJSONObject(0)?.str("name")
+        val runtime = if (tv) d.optJSONArray("episode_run_time")?.optInt(0, 0)?.takeIf { it > 0 } else d.optInt("runtime", 0).takeIf { it > 0 }
+        val date = d.str(if (tv) "first_air_date" else "release_date")
+        val vote = d.optDouble("vote_average", 0.0)
+        return TmdbInfo(
+            id = d.optInt("id"),
+            tv = tv,
+            title = d.str(if (tv) "name" else "title").orEmpty(),
+            backdrop = d.str("backdrop_path")?.let { IMG + "w1280" + it },
+            poster = d.str("poster_path")?.let { IMG + "w500" + it },
+            logo = bestLogo(d.optJSONObject("images")?.optJSONArray("logos")),
+            overview = d.str("overview"),
+            year = date?.take(4),
+            runtimeMins = runtime,
+            genres = genres,
+            rating = if (vote > 0) "%.1f".format(vote) else null,
+            cast = cast,
+            director = director,
+            seasons = if (tv) d.optInt("number_of_seasons", 0).takeIf { it > 0 } else null,
+        )
+    }
+
+    private fun bestLogo(logos: JSONArray?): String? {
+        if (logos == null || logos.length() == 0) return null
+        val all = (0 until logos.length()).mapNotNull { logos.optJSONObject(it) }
+        val chosen = all.firstOrNull { it.optString("iso_639_1") == "en" && it.optString("file_path").endsWith(".png") }
+            ?: all.firstOrNull { it.optString("iso_639_1") == "en" }
+            ?: all.firstOrNull()
+        return chosen?.str("file_path")?.let { IMG + "w500" + it }
+    }
+
+    companion object {
+        private const val BASE = "https://api.themoviedb.org/3"
+        private const val IMG = "https://image.tmdb.org/t/p/"
+        private const val CACHE_MS = 14 * 24 * 60 * 60 * 1000L
+
+        private val prefixRe = Regex("""^\s*(\[[^\]]*]|\|[^|]*\||[A-Z]{2,4}\s*[-:|•]\s+)\s*""")
+        private val bracketRe = Regex("""[\[(][^\])]*[\])]""")
+        private val qualityRe = Regex("""\b(4k|uhd|fhd|hd|sd|hevc|x26[45]|h\.?26[45]|1080p|720p|2160p|hdr|multi|sub|dub|vostfr|web-?dl|bluray|remux)\b""", RegexOption.IGNORECASE)
+        private val episodeRe = Regex("""\s+[Ss]\d{1,2}\s*[Ee]\d{1,3}.*$""")
+
+        /** Provider names like "EN - The Batman (2022) [4K]" → "The Batman". */
+        fun cleanTitle(name: String): String {
+            var s = name.trim()
+            repeat(2) { s = prefixRe.replace(s, "") }
+            s = episodeRe.replace(s, "")
+            s = bracketRe.replace(s, " ")
+            s = qualityRe.replace(s, " ")
+            s = s.replace(Regex("""\s+[-|:]\s*$"""), "")
+            return s.replace(Regex("""\s+"""), " ").trim()
+        }
+
+        /** Best search hit: exact title (and year) first, then same year, then TMDB's top result. */
+        internal fun pick(results: JSONArray, query: String, titleField: String, dateField: String, year: String?): Int? {
+            if (results.length() == 0) return null
+            val norm = ChannelMatcher.normalize(query)
+            val list = (0 until results.length()).mapNotNull { results.optJSONObject(it) }
+            fun sameTitle(o: JSONObject) = ChannelMatcher.normalize(o.optString(titleField)) == norm ||
+                ChannelMatcher.normalize(o.optString("original_$titleField")) == norm
+            fun sameYear(o: JSONObject) = year != null && o.optString(dateField).startsWith(year)
+            val best = list.firstOrNull { sameTitle(it) && sameYear(it) }
+                ?: list.firstOrNull { sameTitle(it) }
+                ?: list.firstOrNull { sameYear(it) }
+                ?: list.first()
+            return best.optInt("id").takeIf { it > 0 }
+        }
+    }
+}

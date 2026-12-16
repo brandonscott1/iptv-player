@@ -56,6 +56,8 @@ import com.bscott.glasstv.GlassApp
 import com.bscott.glasstv.PreviewMode
 import com.bscott.glasstv.data.Catalogue
 import com.bscott.glasstv.data.Channel
+import com.bscott.glasstv.data.SeriesItem
+import com.bscott.glasstv.data.TmdbInfo
 import com.bscott.glasstv.data.WatchProgress
 import kotlinx.coroutines.delay
 
@@ -64,6 +66,7 @@ private data class Hero(
     val key: String,
     val title: String,
     val backdrop: String?,
+    val logo: String?,
     val meta: String,
     val plot: String?,
     val primary: String,
@@ -86,8 +89,9 @@ fun HomeScreen(nav: Navigator) {
 
     LaunchedEffect(Unit) { GlassApp.playback.stop() }
 
+    val tmdb by repo.tmdb.collectAsState()
     val continueList = remember(progress) { repo.store.continueWatching() }
-    val heroes: List<Hero> = remember(cat.series, cat.movies, continueList) { buildHeroes(nav, cat, continueList) }
+    val heroes: List<Hero> = remember(cat.series, cat.movies, continueList, tmdb) { buildHeroes(nav, cat, continueList, tmdb) }
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
     val hero = heroes.getOrNull(heroIndex.coerceIn(0, (heroes.size - 1).coerceAtLeast(0)))
     LaunchedEffect(heroIndex, heroes.size) {
@@ -136,13 +140,13 @@ fun HomeScreen(nav: Navigator) {
             }
             if (cat.movies.isNotEmpty()) shelf("films", "Films") {
                 items(cat.movies.take(24), key = { it.key }) { m ->
-                    PosterTile(m.poster, m.name, m.year) { nav.go(Route.Film(m.key)) }
+                    PosterTile(m.poster ?: tmdb[m.key]?.poster, m.name, m.year) { nav.go(Route.Film(m.key)) }
                 }
             }
             if (cat.series.isNotEmpty()) shelf("series", "Series") {
                 items(cat.series.take(24), key = { it.key }) { s ->
                     WideCard(
-                        image = s.backdrop ?: s.cover, title = s.name,
+                        image = tmdb[s.key]?.backdrop ?: s.backdrop ?: s.cover, title = s.name,
                         subtitle = listOfNotNull(s.year, s.genre?.split(',')?.firstOrNull()?.trim()).joinToString(" · "),
                     ) { nav.go(Route.SeriesInfo(s.key)) }
                 }
@@ -152,38 +156,34 @@ fun HomeScreen(nav: Navigator) {
     }
 }
 
-private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<WatchProgress>): List<Hero> {
+private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<WatchProgress>, tmdb: Map<String, TmdbInfo>): List<Hero> {
     val out = ArrayList<Hero>()
     val used = HashSet<String>()
+    fun seriesHero(s: SeriesItem, primary: String): Hero {
+        val t = tmdb[s.key]
+        return Hero(
+            s.key, s.name, t?.backdrop ?: s.backdrop ?: s.cover, t?.logo,
+            listOfNotNull(s.year ?: t?.year, (s.genre?.split(',')?.firstOrNull()?.trim() ?: t?.genres?.firstOrNull()), t?.seasons?.let { "$it season${if (it == 1) "" else "s"}" }, (s.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
+            s.plot ?: t?.overview, primary,
+            onPrimary = { nav.go(Route.SeriesInfo(s.key)) }, onInfo = { nav.go(Route.SeriesInfo(s.key)) },
+        )
+    }
     continueList.firstOrNull { it.kind == "episode" }?.let { w ->
         cat.seriesByKey[w.refKey]?.let { s ->
             used.add(s.key)
-            out.add(
-                Hero(
-                    s.key, s.name, s.backdrop ?: s.cover,
-                    listOfNotNull(s.year, s.genre?.split(',')?.firstOrNull()?.trim(), s.rating?.let { "★ $it" }).joinToString("  ·  "),
-                    s.plot, "Resume S${w.season} E${w.episode}",
-                    onPrimary = { nav.go(Route.SeriesInfo(s.key)) }, onInfo = { nav.go(Route.SeriesInfo(s.key)) },
-                )
-            )
+            out.add(seriesHero(s, "Resume S${w.season} E${w.episode}"))
         }
     }
-    cat.series.filter { it.backdrop != null && it.key !in used }.take(3).forEach { s ->
-        out.add(
-            Hero(
-                s.key, s.name, s.backdrop,
-                listOfNotNull(s.year, s.genre?.split(',')?.firstOrNull()?.trim(), s.rating?.let { "★ $it" }).joinToString("  ·  "),
-                s.plot, "Watch now",
-                onPrimary = { nav.go(Route.SeriesInfo(s.key)) }, onInfo = { nav.go(Route.SeriesInfo(s.key)) },
-            )
-        )
+    cat.series.filter { (tmdb[it.key]?.backdrop ?: it.backdrop) != null && it.key !in used }.take(3).forEach { s ->
+        out.add(seriesHero(s, "Watch now"))
     }
-    cat.movies.filter { it.backdrop != null }.take((5 - out.size).coerceAtLeast(0)).forEach { m ->
+    cat.movies.filter { (tmdb[it.key]?.backdrop ?: it.backdrop) != null }.take((6 - out.size).coerceAtLeast(0)).forEach { m ->
+        val t = tmdb[m.key]
         out.add(
             Hero(
-                m.key, m.name, m.backdrop,
-                listOfNotNull("Film", m.year, m.category, m.rating?.let { "★ $it" }).joinToString("  ·  "),
-                m.plot, "Play",
+                m.key, m.name, t?.backdrop ?: m.backdrop, t?.logo,
+                listOfNotNull("Film", m.year ?: t?.year, m.category ?: t?.genres?.firstOrNull(), t?.runtimeMins?.let { formatDuration(it * 60) }, (m.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
+                m.plot ?: t?.overview, "Play",
                 onPrimary = { nav.go(Route.Film(m.key)) }, onInfo = { nav.go(Route.Film(m.key)) },
             )
         )
@@ -210,7 +210,7 @@ private fun HeroBlock(
             T(if (loading) "Loading your library…" else status.ifBlank { "Welcome to GlassTV" }, size = 40.sp, weight = FontWeight.Bold)
             return@Column
         }
-        T(hero.title, size = 46.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 600.dp), shadow = ArtShadow)
+        TitleOrLogo(hero.title, hero.logo)
         if (hero.meta.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             T(hero.meta, size = 14.sp, color = G.TextDim, weight = FontWeight.Medium, shadow = ArtShadow)
@@ -241,6 +241,22 @@ private fun HeroBlock(
             }
         }
         Spacer(Modifier.height(18.dp))
+    }
+}
+
+/** The film's own title logo from TMDB when there is one, otherwise big bold text. */
+@Composable
+fun TitleOrLogo(title: String, logo: String?, logoHeight: Dp = 96.dp, textSize: androidx.compose.ui.unit.TextUnit = 46.sp) {
+    if (logo != null) {
+        AsyncImage(
+            model = logo,
+            contentDescription = title,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.CenterStart,
+            modifier = Modifier.height(logoHeight).widthIn(max = 420.dp).fillMaxWidth(),
+        )
+    } else {
+        T(title, size = textSize, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 600.dp), shadow = ArtShadow)
     }
 }
 

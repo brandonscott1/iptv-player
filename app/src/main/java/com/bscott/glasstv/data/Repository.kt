@@ -141,6 +141,7 @@ class Repository(private val context: Context) {
             epgLoading = true,
             epg = if (old.channels.isNotEmpty()) old.epg else emptyMap(),
         )
+        enrichInBackground(_catalogue.value)
         loadEpg(providers, channels, force)
     }
 
@@ -220,6 +221,67 @@ class Repository(private val context: Context) {
     }
 
     fun clearCache() = cache.clear()
+
+    // ---------------------------------------------------------------- TMDB artwork
+
+    private val _tmdb = MutableStateFlow<Map<String, TmdbInfo>>(emptyMap())
+    /** TMDB details by VodItem/SeriesItem key, filled in as titles are looked up. */
+    val tmdb: StateFlow<Map<String, TmdbInfo>> = _tmdb
+    private val tmdbMisses = java.util.Collections.synchronizedSet(HashSet<String>())
+    private var enrichJob: Job? = null
+
+    /** Key from Settings if set, else the one built into the APK from the GitHub secret. */
+    fun tmdbKey(): String = store.tmdbKey.ifBlank { com.bscott.glasstv.BuildConfig.TMDB_KEY }
+    val tmdbFromBuild: Boolean get() = com.bscott.glasstv.BuildConfig.TMDB_KEY.isNotBlank()
+
+    private fun tmdbClient(): TmdbClient? =
+        tmdbKey().takeIf { it.isNotBlank() && !com.bscott.glasstv.PreviewMode.enabled }?.let { TmdbClient(it, cache) }
+
+    suspend fun verifyTmdb(): String? = withContext(Dispatchers.IO) {
+        tmdbClient()?.verify() ?: "No TMDB key"
+    }
+
+    suspend fun tmdbForMovie(item: VodItem): TmdbInfo? = withContext(Dispatchers.IO) {
+        _tmdb.value[item.key]?.let { return@withContext it }
+        if (item.key in tmdbMisses) return@withContext null
+        val client = tmdbClient() ?: return@withContext null
+        val info = runCatching { client.movie(item.name, item.year) }
+            .onFailure { Log.w(TAG, "TMDB movie ${item.name}", it) }.getOrNull()
+        remember(item.key, info)
+    }
+
+    suspend fun tmdbForSeries(item: SeriesItem): TmdbInfo? = withContext(Dispatchers.IO) {
+        _tmdb.value[item.key]?.let { return@withContext it }
+        if (item.key in tmdbMisses) return@withContext null
+        val client = tmdbClient() ?: return@withContext null
+        val info = runCatching { client.series(item.name, item.year) }
+            .onFailure { Log.w(TAG, "TMDB series ${item.name}", it) }.getOrNull()
+        remember(item.key, info)
+    }
+
+    suspend fun tmdbSeason(info: TmdbInfo, season: Int): List<TmdbEpisode> = withContext(Dispatchers.IO) {
+        if (!info.tv) return@withContext emptyList()
+        val client = tmdbClient() ?: return@withContext emptyList()
+        runCatching { client.season(info.id, season) }.getOrDefault(emptyList())
+    }
+
+    private fun remember(key: String, info: TmdbInfo?): TmdbInfo? {
+        if (info == null) tmdbMisses.add(key) else _tmdb.update { it + (key to info) }
+        return info
+    }
+
+    /** Looks up what Home shows first (continue watching, hero, first shelves) in the background. */
+    private fun enrichInBackground(cat: Catalogue) {
+        if (tmdbClient() == null) return
+        enrichJob?.cancel()
+        enrichJob = scope.launch {
+            val progressRefs = store.progress.value.values.sortedByDescending { it.updatedAt }.map { it.refKey }.distinct().take(12)
+            val series = (progressRefs.mapNotNull { cat.seriesByKey[it] } + cat.series.take(24)).distinctBy { it.key }
+            val movies = (progressRefs.mapNotNull { cat.movieByKey[it] } + cat.movies.take(24)).distinctBy { it.key }
+            for (s in series) { tmdbForSeries(s); kotlinx.coroutines.delay(40) }
+            for (m in movies) { tmdbForMovie(m); kotlinx.coroutines.delay(40) }
+        }
+    }
 
     /** Screenshot tests only: show a fixed catalogue instead of loading providers. */
     fun setCatalogueForPreview(c: Catalogue) {

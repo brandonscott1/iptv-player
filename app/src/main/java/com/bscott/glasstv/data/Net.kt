@@ -41,11 +41,11 @@ class DiskCache(private val dir: File) {
     }
 
     /** Returns a local copy of [url]; falls back to a stale copy if the download fails. */
-    fun fetch(url: String, userAgent: String, maxAgeMs: Long, force: Boolean = false): File {
+    fun fetch(url: String, userAgent: String, maxAgeMs: Long, force: Boolean = false, headers: Map<String, String> = emptyMap()): File {
         val f = fileFor(url)
         if (!force && isFresh(url, maxAgeMs)) return f
         try {
-            download(url, userAgent, f)
+            download(url, userAgent, f, headers)
         } catch (e: IOException) {
             if (f.exists() && f.length() > 0) return f
             throw e
@@ -53,10 +53,11 @@ class DiskCache(private val dir: File) {
         return f
     }
 
-    private fun download(url: String, userAgent: String, target: File) {
+    private fun download(url: String, userAgent: String, target: File, headers: Map<String, String>) {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent.ifBlank { DEFAULT_USER_AGENT })
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
         Net.client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} for ${redact(url)}")
@@ -79,7 +80,7 @@ class DiskCache(private val dir: File) {
 
         /** Hides credentials in URLs before they appear in error messages. */
         fun redact(url: String): String = url
-            .replace(Regex("""(username|password)=[^&]*"""), "$1=***")
+            .replace(Regex("""(username|password|api_key)=[^&]*"""), "$1=***")
             .replace(Regex("""(/(live|movie|series)/)[^/]+/[^/]+/"""), "$1***/***/")
 
         /** Opens a file, transparently un-gzipping .gz content. */

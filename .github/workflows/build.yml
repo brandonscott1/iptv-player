@@ -42,7 +42,11 @@ jobs:
             (echo "Retrying once (Maven Central can rate-limit Robolectric's jar download)"; sleep 30; \
              ./gradlew --no-daemon recordRoborazziDebug --tests 'com.bscott.glasstv.ScreenshotTest')
       - name: Build APK
-        run: ./gradlew --no-daemon assembleDebug
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ -n "$TMDB_API_KEY" ]; then echo "TMDB key: present (${#TMDB_API_KEY} characters)"; else echo "TMDB key: MISSING - add the TMDB_API_KEY repository secret"; fi
+          ./gradlew --no-daemon assembleDebug
       - name: Rename APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk GlassTV-${{ github.run_number }}.apk

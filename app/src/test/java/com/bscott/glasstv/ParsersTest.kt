@@ -5,6 +5,7 @@ import com.bscott.glasstv.data.M3uParser
 import com.bscott.glasstv.data.ProviderConfig
 import com.bscott.glasstv.data.ProviderType
 import com.bscott.glasstv.data.RawChannel
+import com.bscott.glasstv.data.TmdbClient
 import com.bscott.glasstv.data.XmltvTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -103,5 +104,12 @@ class ParsersTest {
         assertEquals(1781638200000L, bst)
         assertEquals(utc, XmltvTime.parse("202612161930"))
         assertNull(XmltvTime.parse("garbage"))
+    }
+
+    @Test fun cleansProviderTitlesForTmdb() {
+        assertEquals("The Batman", TmdbClient.cleanTitle("EN - The Batman (2022) [4K]"))
+        assertEquals("Dune Part Two", TmdbClient.cleanTitle("|UK| Dune Part Two 2160p HDR"))
+        assertEquals("Slow Horses", TmdbClient.cleanTitle("Slow Horses S04 E02"))
+        assertEquals("Sintel", TmdbClient.cleanTitle("Sintel"))
     }
 }

@@ -65,6 +65,11 @@ class Store(private val context: Context) {
         _progress = MutableStateFlow(readProgress())
     }
 
+    /** Optional TMDB key entered on the TV; overrides the one built into the APK. */
+    var tmdbKey: String
+        get() = global.getString("tmdbKey", "") ?: ""
+        set(v) { global.edit().putString("tmdbKey", v.trim()).apply() }
+
     var lastChannelKey: String?
         get() = prefs.getString("lastChannel", null)
         set(v) { prefs.edit().putString("lastChannel", v).apply() }
