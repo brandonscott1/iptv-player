@@ -68,14 +68,15 @@ private val avatarColours = listOf(
 private const val MAX_PROFILES = 6
 
 @Composable
-fun Avatar(profile: Profile, size: Dp, modifier: Modifier = Modifier) {
+fun Avatar(profile: Profile, size: Dp, modifier: Modifier = Modifier, round: Boolean = false) {
     val (a, b) = avatarColours[profile.colour.mod(avatarColours.size)]
+    val shape = if (round) CircleShape else RoundedCornerShape(size * 0.24f)
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.24f))
+            .clip(shape)
             .background(Brush.linearGradient(listOf(a, b)))
-            .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(size * 0.24f)),
+            .border(1.dp, Color(0x40FFFFFF), shape),
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalOnLight provides false) {
@@ -90,7 +91,7 @@ fun ProfileSwitcher(onClick: () -> Unit) {
     val active by GlassApp.repo.store.active.collectAsState()
     FocusCard(onClick = onClick, corner = 16.dp, focusedScale = 1.06f, modifier = Modifier.height(32.dp)) {
         Row(Modifier.fillMaxHeight().padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(active, 24.dp)
+            Avatar(active, 24.dp, round = true)
             Spacer(Modifier.width(8.dp))
             T(active.name, size = 12.sp, weight = FontWeight.Medium)
         }
