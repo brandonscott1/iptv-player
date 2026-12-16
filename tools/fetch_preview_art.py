@@ -120,42 +120,75 @@ def download(url, path):
         f.write(data)
 
 
+# Images reviewed by eye: real frames/posters from the films, no photos of people.
+PINNED = {
+    "sintel_1": "File:Durian - Sintel-wallpaper-sintel.jpg",
+    "sintel_2": "File:Sintel-screenshot-4.jpg",
+    "sintel_poster": "File:Sintel Poster Paintover clean.jpg",
+    "bbb_1": "File:Big.Buck.Bunny.-.Frank.Rinky.Gimera.png",
+    "bbb_poster": "File:Big buck bunny poster big.jpg",
+    "ed_1": "File:Elephants Dream - Emo and Proog.png",
+    "ed_2": "File:Elephants Dream s5 both.jpg",
+    "ed_poster": "File:Elephants Dream - Final Poster Source.png",
+    "cosmos_1": "File:CosmosLaundromat-final-scene.jpg",
+    "cosmos_2": "File:CosmosLaundromatFranck.jpg",
+    "cosmos_poster": "File:CosmosLaundromatPoster.jpg",
+    "spring_1": "File:SpringOpenMovie-final scene.jpg",
+    "spring_2": "File:SpringOpenMovie-desend.jpg",
+    "spring_poster": "File:Spring2019PillarPosterBlender.jpg",
+    "caminandes_1": "File:Caminandes gran dillama.png",
+    "caminandes_2": "File:Blender Foundation - Caminandes - Episode 2 - Gran Dillama - The Earth and the Sun turn dark while Koro accidentally electrocuted by an electric fence.png",
+    "sprite_poster": "File:Sprite Fright-movie poster.png",
+    "coffee_1": "File:Coffee Run - screenshot-Location 01 Outisde-Run 1-coffee.png",
+    "coffee_2": "File:Coffee Run - screenshot-Location 06 Wedding-Run 2.png",
+    "coffee_poster": "File:Coffee Run-movie poster.png",
+    "charge_poster": "File:Charge-movie poster.png",
+}
+
+
+def lookup(titles):
+    """Image URLs and licence details for exact file titles (one API call)."""
+    params = {
+        "action": "query", "format": "json", "titles": "|".join(titles),
+        "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": "1600",
+    }
+    data = json.loads(get(API + "?" + urllib.parse.urlencode(params)))
+    q = data.get("query", {})
+    names = {n["to"]: n["from"] for n in q.get("normalized", [])}
+    out = {}
+    for p in q.get("pages", {}).values():
+        info = (p.get("imageinfo") or [None])[0]
+        if not info:
+            continue
+        meta = info.get("extmetadata", {})
+        title = names.get(p["title"], p["title"])
+        out[title] = {
+            "title": p["title"], "w": info.get("width", 0), "h": info.get("height", 0),
+            "url": info.get("thumburl") or info.get("url"), "page": info.get("descriptionurl", ""),
+            "licence": strip_html(meta.get("LicenseShortName", {}).get("value", "")),
+            "artist": strip_html(meta.get("Artist", {}).get("value", "")) or "Blender Foundation",
+        }
+    return out
+
+
 def main():
     out_dir = sys.argv[1]
     os.makedirs(out_dir, exist_ok=True)
-    manifest = {}
-    credits = []
-    for slot, queries in FILMS.items():
-        results, posters, seen = [], [], set()
-        for q in queries:
-            try:
-                for r in search(q):
-                    if r["title"] not in seen:
-                        seen.add(r["title"]); results.append(r)
-                for r in search(q + " poster", 20):
-                    if r["title"] not in seen:
-                        seen.add(r["title"]); posters.append(r)
-            except Exception as e:  # network trouble: tests fall back to bundled art
-                print(f"[{slot}] search '{q}' failed: {e}")
-        must = re.compile(MUST[slot], re.IGNORECASE)
-        results = [r for r in results if must.search(r["title"])]
-        posters = [r for r in posters + results if must.search(r["title"]) and "poster" in r["title"].lower()]
-        stills = [r for r in results if r["w"] >= 900 and 1.3 <= r["w"] / max(r["h"], 1) <= 2.8]
-        stills.sort(key=lambda r: 0 if GOOD.search(r["title"]) else 1)
-        portrait = [r for r in posters if r["h"] >= 700 and r["w"] / max(r["h"], 1) <= 0.8]
-        picks = [(f"{slot}_{i + 1}", r) for i, r in enumerate(stills[:2])]
-        if portrait:
-            picks.append((f"{slot}_poster", portrait[0]))
-        for key, r in picks:
-            path = os.path.join(out_dir, key + ".jpg")
-            try:
-                download(r["url"], path)
-            except Exception as e:
-                print(f"[{key}] download failed: {e}")
-                continue
-            manifest[key] = r["title"]
-            credits.append(f"- `{key}`: [{r['title']}]({r['page']}) by {r['artist']}, {r['licence']}")
-            print(f"[{key}] {r['title']} ({r['w']}x{r['h']}, {r['licence']})")
+    manifest, credits = {}, []
+    found = lookup(list(PINNED.values()))
+    for key, title in PINNED.items():
+        r = found.get(title)
+        if not r:
+            print(f"[{key}] not found: {title}")
+            continue
+        try:
+            download(r["url"], os.path.join(out_dir, key + ".jpg"))
+        except Exception as e:
+            print(f"[{key}] download failed: {e}")
+            continue
+        manifest[key] = r["title"]
+        credits.append(f"- `{key}`: [{r['title']}]({r['page']}) by {r['artist']}, {r['licence']}")
+        print(f"[{key}] {r['title']} ({r['w']}x{r['h']}, {r['licence']})")
     with open(os.path.join(out_dir, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)
     with open(os.path.join(out_dir, "ATTRIBUTION.md"), "w") as f:
