@@ -106,14 +106,14 @@ fun HomeScreen(nav: Navigator) {
 
             Spacer(Modifier.weight(1f))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 tiles.forEachIndexed { i, tile ->
                     FocusCard(
                         onClick = { nav.go(tile.route) },
                         onFocus = { focusedTile = i },
                         focusRequester = tileRequesters[i],
                         corner = 14.dp,
-                        modifier = Modifier.width(100.dp).height(60.dp),
+                        modifier = Modifier.weight(1f).height(60.dp),
                     ) {
                         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))

@@ -343,8 +343,8 @@ private fun ChannelListPanel(
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
         ) {
             itemsIndexed(channels, key = { _, ch -> ch.key }) { _, ch ->
                 ChannelRow(
@@ -395,7 +395,7 @@ private fun ChannelRow(
         focusedScale = 1.04f,
         corner = 12.dp,
         tint = if (playing) Color(0x991A2333) else G.Glass,
-        modifier = Modifier.fillMaxWidth().height(if (focused) 56.dp else 40.dp),
+        modifier = Modifier.fillMaxWidth().height(if (focused) 52.dp else 36.dp),
     ) { isFocused ->
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             T(ch.number.toString(), size = 13.sp, weight = if (isFocused) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.width(34.dp))

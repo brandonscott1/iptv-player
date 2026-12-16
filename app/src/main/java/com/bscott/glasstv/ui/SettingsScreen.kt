@@ -80,7 +80,7 @@ fun TextInputDialog(
     Dialog(onDismissRequest = onCancel) {
         CompositionLocalProvider(LocalFrost provides null) {
         Column(
-            Modifier.width(560.dp).glass(corner = 18.dp, tint = Color(0xF2121722)).padding(20.dp),
+            Modifier.width(560.dp).glass(corner = 18.dp, tint = Color(0xFF121722)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             T(label, size = 16.sp, weight = FontWeight.SemiBold)

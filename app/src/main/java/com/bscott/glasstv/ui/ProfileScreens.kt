@@ -235,7 +235,7 @@ fun PinPad(title: String, error: String?, subtitle: String? = null, onPin: (Stri
         CompositionLocalProvider(LocalFrost provides null) {
             Column(
                 Modifier
-                    .glass(corner = 22.dp, tint = Color(0xF2121722))
+                    .glass(corner = 22.dp, tint = Color(0xFF121722))
                     .padding(horizontal = 28.dp, vertical = 22.dp)
                     .onKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onKeyEvent false

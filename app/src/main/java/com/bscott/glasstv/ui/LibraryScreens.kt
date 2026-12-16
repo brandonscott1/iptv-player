@@ -244,8 +244,24 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
         )
     }
 
-    FrostedBackdrop(detail?.backdrop ?: item.poster) {
+    val wide = detail?.backdrop
+    FrostedBackdrop(wide ?: item.poster) {
         DetailScrims()
+        if (wide == null && item.poster != null) {
+            // Only a portrait poster: keep it soft in the background and show it properly on the right.
+            Box(Modifier.fillMaxSize().background(Color(0xB30B0D12)))
+            AsyncImage(
+                model = item.poster,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = G.SafeH + 24.dp)
+                    .height(330.dp)
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(14.dp)),
+            )
+        }
         Column(Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV)) {
             Row { T("GlassTV", size = 16.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Clock() }
             Spacer(Modifier.height(36.dp))
@@ -310,7 +326,9 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
 
     var season by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(detail) {
-        if (season == -1 || season !in seasons.keys) season = resume?.first?.season ?: seasons.keys.firstOrNull() ?: 1
+        if (detail != null && (season == -1 || season !in seasons.keys)) {
+            season = resume?.first?.season ?: seasons.keys.firstOrNull() ?: 1
+        }
     }
     val episodes = seasons[season].orEmpty()
 
