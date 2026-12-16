@@ -78,9 +78,13 @@ class ScreenshotTest {
     /** Real artwork for [slot] when available, otherwise a bundled fallback image. */
     private fun img(slot: String, fallback: String): String = if (slot in real) "art://real/$slot" else "art://$fallback"
 
-    /** First available of the slot's stills, then its poster. */
+    /** A real still if one was found, else null. */
+    private fun still(film: String, n: Int = 1): String? =
+        listOf("${film}_$n", "${film}_1", "${film}_2").firstOrNull { it in real }?.let { "art://real/$it" }
+
+    /** Real still, else the real poster, else bundled fallback art. */
     private fun wide(film: String, fallback: String, n: Int = 1): String =
-        listOf("${film}_$n", "${film}_1", "${film}_2").firstOrNull { it in real }?.let { "art://real/$it" } ?: "art://$fallback"
+        still(film, n) ?: if ("${film}_poster" in real) "art://real/${film}_poster" else "art://$fallback"
 
     private fun poster(film: String, fallback: String): String =
         if ("${film}_poster" in real) "art://real/${film}_poster" else wide(film, fallback)
@@ -190,7 +194,7 @@ class ScreenshotTest {
                 category = f.genre.split(' ').first().replaceFirstChar { it.uppercase() }, rating = f.rating,
                 year = f.year, added = 1000L - i, streamId = null,
                 sources = listOf(StreamSource("p2", "Provider B", "http://b/m/$i.mp4", ""), StreamSource("p1", "Provider A", "http://a/m/$i.mp4", "")),
-                backdrop = wide(f.slot, f.fallback),
+                backdrop = if (real.isEmpty()) wide(f.slot, f.fallback) else still(f.slot),
                 plot = f.plot,
             )
         }

@@ -32,13 +32,31 @@ FILMS = {
     "charge": ["Charge Blender Studio 2022", "Charge Blender open movie"],
 }
 
+# Each image must name its film (stops e.g. a Manet painting called "Spring" matching).
+MUST = {
+    "sintel": r"sintel|durian",
+    "bbb": r"bunny|\bbbb\b|peach",
+    "ed": r"elephants",
+    "cosmos": r"cosmos|gooseberry",
+    "spring": r"spring ?open ?movie|open movie.*spring|spring.*(blender|open movie|2019)",
+    "agent327": r"agent ?327|barbershop",
+    "caminandes": r"caminandes|llam",
+    "sprite": r"sprite ?fright",
+    "coffee": r"coffee ?run",
+    "charge": r"charge.*(blender|movie|poster|still|screenshot)|blender.*charge",
+}
+
+# Prefer real frames over anything else.
+GOOD = re.compile(r"still|scene|frame|wallpaper|screenshot|final|shot", re.IGNORECASE)
+
 # Skip software screenshots, logos and photos of people/events.
 BANNED = re.compile(
     r"logo|icon|interface|editor|\bui\b|gui|window|desktop|kde|gnome|vlc|player|youtube|opencast|kdenlive|"
     r"firefox|linux|ubuntu|website|web |photo|foto|premiere|team|crew|roosendaal|conference|festival|"
     r"presentation|speech|portrait of|award|booth|stand|diagram|map|chart|wikipedia|commons|blender[ _-]?2\.|"
     r"blender[ _-]?[34]\.|splash|screencast|tutorial|render ?farm|\.svg|\.gif|\.tif|"
-    r"img[p_ ]?\d|\bdscn?\d|\bp\d{6,}|_mg_|\bpict\d|cover thumbnail|title card|credits",
+    r"img[p_ ]?\d|\bdscn?\d|\bp\d{6,}|_mg_|\bpict\d|cover thumbnail|title card|credits|"
+    r"popcorn|blu-?ray|blender open movie - |dvd|box ?set|concept|sketch|turnaround|model ?sheet|\bwip\b|storyboard",
     re.IGNORECASE,
 )
 
@@ -104,8 +122,12 @@ def main():
                         seen.add(r["title"]); posters.append(r)
             except Exception as e:  # network trouble: tests fall back to bundled art
                 print(f"[{slot}] search '{q}' failed: {e}")
+        must = re.compile(MUST[slot], re.IGNORECASE)
+        results = [r for r in results if must.search(r["title"])]
+        posters = [r for r in posters + results if must.search(r["title"]) and "poster" in r["title"].lower()]
         stills = [r for r in results if r["w"] >= 900 and 1.3 <= r["w"] / max(r["h"], 1) <= 2.8]
-        portrait = [r for r in posters + results if r["h"] >= 700 and r["w"] / max(r["h"], 1) <= 0.8]
+        stills.sort(key=lambda r: 0 if GOOD.search(r["title"]) else 1)
+        portrait = [r for r in posters if r["h"] >= 700 and r["w"] / max(r["h"], 1) <= 0.8]
         picks = [(f"{slot}_{i + 1}", r) for i, r in enumerate(stills[:2])]
         if portrait:
             picks.append((f"{slot}_poster", portrait[0]))
