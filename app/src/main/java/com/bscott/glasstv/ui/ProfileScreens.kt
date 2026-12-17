@@ -271,7 +271,7 @@ fun PinPad(title: String, error: String?, subtitle: String? = null, onPin: (Stri
         CompositionLocalProvider(LocalFrost provides null) {
             Column(
                 Modifier
-                    .glass(corner = 22.dp, tint = Color(0xF2142A55))
+                    .glass(corner = 22.dp, tint = Color(0xFF121722))
                     .padding(horizontal = 28.dp, vertical = 22.dp)
                     .onKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -364,7 +364,7 @@ fun ProfileEditScreen(nav: Navigator, id: String?) {
     val nameFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(nameFr) }
 
-    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(horizontal = G.SafeH, vertical = G.SafeV)) {
+    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(p, 56.dp)
             Spacer(Modifier.width(16.dp))
@@ -471,7 +471,7 @@ private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) {
     FocusCard(onClick = onClick, corner = 16.dp, focusedScale = 1.06f, modifier = Modifier.height(32.dp)) {
         Row(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected) {
-                Box(Modifier.size(7.dp).clip(CircleShape).iridescent())
+                Box(Modifier.size(7.dp).clip(CircleShape).background(G.Spectrum))
                 Spacer(Modifier.width(7.dp))
             }
             T(label, size = 13.sp)

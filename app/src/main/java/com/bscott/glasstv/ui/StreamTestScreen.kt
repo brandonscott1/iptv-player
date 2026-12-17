@@ -45,7 +45,7 @@ fun StreamTestScreen(nav: Navigator) {
     }
     LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(fr) }
 
-    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Stream test", size = 26.sp, weight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))

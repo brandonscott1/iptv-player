@@ -82,7 +82,7 @@ fun TextInputDialog(
     Dialog(onDismissRequest = onCancel) {
         CompositionLocalProvider(LocalFrost provides null) {
         Column(
-            Modifier.width(560.dp).glass(corner = 18.dp, tint = Color(0xF2142A55)).padding(20.dp),
+            Modifier.width(560.dp).glass(corner = 18.dp, tint = Color(0xFF121722)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             T(label, size = 16.sp, weight = FontWeight.SemiBold)
@@ -218,7 +218,7 @@ fun SettingsScreen(nav: Navigator) {
     val firstFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(firstFr) }
 
-    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Settings", size = 26.sp, weight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
@@ -380,7 +380,7 @@ private fun ProviderEditor(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
         T(if (isNew) "Add provider" else "Edit ${initial.name}", size = 26.sp, weight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
 
@@ -453,7 +453,7 @@ private fun ChoiceChip(label: String, selected: Boolean, focusRequester: FocusRe
     FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 16.dp, focusedScale = 1.06f, modifier = Modifier.height(32.dp)) {
         Row(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected) {
-                Box(Modifier.size(7.dp).clip(CircleShape).iridescent())
+                Box(Modifier.size(7.dp).clip(CircleShape).background(G.Spectrum))
                 Spacer(Modifier.width(7.dp))
             }
             T(label, size = 13.sp)
