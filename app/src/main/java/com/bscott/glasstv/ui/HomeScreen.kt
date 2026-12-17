@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -467,14 +468,32 @@ private fun LiveCard(cat: Catalogue, ch: Channel, now: Long, onClick: () -> Unit
     LaunchedEffect(ch.key) { GlassApp.repo.requestShortEpg(ch) }
     val (cur, _) = cat.nowNext(ch, now)
     val (a, b) = liveTints[ch.number.mod(liveTints.size)]
+    // What's on, filling the card (TMDB artwork for the programme); channel logo in the corner.
+    val repo = GlassApp.repo
+    val title = cur?.title
+    val art by produceState(title?.let { repo.knownProgrammeArt(it) }, title) {
+        if (value == null && title != null && !repo.programmeArtMissing(title)) value = repo.programmeArt(title)
+    }
+    val backdrop = art?.backdrop
     Column(Modifier.width(208.dp)) {
         FocusCard(onClick = onClick, style = FocusStyle.Lift, corner = 12.dp, tint = b, modifier = Modifier.fillMaxWidth().height(117.dp)) {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b))))
-            Box(Modifier.align(Alignment.Center)) {
+            if (backdrop != null) {
+                AsyncImage(model = backdrop, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x59000000), 0.35f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color(0xB3000000))))
                 if (ch.logo != null) {
-                    AsyncImage(model = ch.logo, contentDescription = ch.name, contentScale = ContentScale.Fit, modifier = Modifier.size(width = 96.dp, height = 56.dp))
-                } else {
-                    T(ch.name, size = 18.sp, weight = FontWeight.Bold)
+                    AsyncImage(
+                        model = ch.logo, contentDescription = ch.name, contentScale = ContentScale.Fit, alignment = Alignment.TopEnd,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(width = 64.dp, height = 22.dp),
+                    )
+                }
+            } else {
+                Box(Modifier.align(Alignment.Center)) {
+                    if (ch.logo != null) {
+                        AsyncImage(model = ch.logo, contentDescription = ch.name, contentScale = ContentScale.Fit, modifier = Modifier.size(width = 120.dp, height = 56.dp))
+                    } else {
+                        T(ch.name, size = 18.sp, weight = FontWeight.Bold)
+                    }
                 }
             }
             Row(

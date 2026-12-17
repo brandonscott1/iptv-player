@@ -24,6 +24,7 @@ class GlassApp : Application(), ImageLoaderFactory {
         player.savedUserAgent = { repository.store.workingUserAgent(it) }
         player.rewriteUrl = { id, url -> repository.rewriteStreamUrl(id, url) }
         player.onUserAgentWorked = { id, ua -> repository.store.setWorkingUserAgent(id, ua) }
+        com.bscott.glasstv.data.ChannelLogos.init(this)
         repository.start()
     }
 

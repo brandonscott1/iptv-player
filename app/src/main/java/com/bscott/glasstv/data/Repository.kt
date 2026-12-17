@@ -155,7 +155,7 @@ class Repository(private val context: Context) {
             val snap = readSnapshot()
             if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
                 val c = Catalogue(
-                    channels = snap.channels, channelGroups = snap.channelGroups,
+                    channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
                     movies = snap.movies, movieCategories = snap.movieCategories,
                     series = snap.series, seriesCategories = snap.seriesCategories,
                     epg = snap.epg, accounts = snap.accounts,
@@ -269,7 +269,7 @@ class Repository(private val context: Context) {
             }
         }
 
-        val channels = ChannelMatcher.merge(liveByProvider)
+        val channels = withCleanLogos(ChannelMatcher.merge(liveByProvider))
         val groups = channels.mapNotNull { it.group }.distinct()
         val movies = mergeMovies(allMovies)
         val series = allSeries.distinctBy { it.key }
@@ -611,6 +611,38 @@ class Repository(private val context: Context) {
             val movies = (progressRefs.mapNotNull { cat.movieByKey[it] } + cat.movies.take(24)).distinctBy { it.key }
             for (s in series) { tmdbForSeries(s); kotlinx.coroutines.delay(40) }
             for (m in movies) { tmdbForMovie(m); kotlinx.coroutines.delay(40) }
+        }
+    }
+
+    /** Swaps provider logos for clean ones from the tv-logos collection where there's a match. */
+    private fun withCleanLogos(list: List<Channel>): List<Channel> {
+        if (com.bscott.glasstv.PreviewMode.enabled) return list
+        val memo = HashMap<String, String?>()
+        return list.map { ch ->
+            val url = memo.getOrPut(ch.name) { ChannelLogos.find(ch.name) }
+            if (url != null && url != ch.logo) ch.copy(logo = url) else ch
+        }
+    }
+
+    // ------------------------------------------------------------ programme artwork (On Now cards)
+
+    private val programmeCache = java.util.concurrent.ConcurrentHashMap<String, TmdbArt>()
+    private val programmeMisses = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun knownProgrammeArt(title: String): TmdbArt? = programmeCache[TmdbClient.programmeKey(title)]
+    fun programmeArtMissing(title: String): Boolean = TmdbClient.programmeKey(title) in programmeMisses || tmdbClient() == null
+
+    /** Wide TMDB artwork for what's on (by programme title, exact matches only), cached. */
+    suspend fun programmeArt(title: String): TmdbArt? = withContext(Dispatchers.IO) {
+        val k = TmdbClient.programmeKey(title)
+        if (k.isBlank()) return@withContext null
+        programmeCache[k]?.let { return@withContext it }
+        if (k in programmeMisses) return@withContext null
+        val client = tmdbClient() ?: return@withContext null
+        artGate.withPermit {
+            val t = runCatching { client.programmeArt(title) }.getOrNull()
+            if (t?.backdrop == null) { programmeMisses.add(k); null }
+            else TmdbArt(t.poster, t.backdrop).also { programmeCache[k] = it }
         }
     }
 

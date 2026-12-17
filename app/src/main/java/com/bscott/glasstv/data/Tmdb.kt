@@ -86,6 +86,25 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         )
     }
 
+    /**
+     * Artwork for a programme in the TV guide, by its title. Only an exact title match counts
+     * (news, sport and magazine shows usually have none), series first, then films.
+     */
+    fun programmeArt(title: String): TmdbListItem? {
+        val q = programmeTitle(title)
+        if (q.length < 2) return null
+        val want = ChannelMatcher.normalize(q)
+        for (tv in listOf(true, false)) {
+            val res = get(if (tv) "/search/tv" else "/search/movie", mapOf("query" to q, "include_adult" to "false")).optJSONArray("results") ?: continue
+            val hit = (0 until res.length()).mapNotNull { res.optJSONObject(it) }.firstOrNull { o ->
+                o.str("backdrop_path") != null && (ChannelMatcher.normalize(o.optString(if (tv) "name" else "title")) == want ||
+                    ChannelMatcher.normalize(o.optString(if (tv) "original_name" else "original_title")) == want)
+            }
+            if (hit != null) return listItem(hit, tv)
+        }
+        return null
+    }
+
     /** TMDB's genre names for films or series (id → name). */
     fun genres(tv: Boolean): List<Pair<Int, String>> {
         val a = get(if (tv) "/genre/tv/list" else "/genre/movie/list", maxAgeMs = 30L * 24 * 60 * 60 * 1000).optJSONArray("genres") ?: return emptyList()
@@ -221,6 +240,19 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         private val bracketRe = Regex("""[\[(][^\])]*[\])]""")
         private val qualityRe = Regex("""\b(4k|uhd|fhd|hd|sd|hevc|x26[45]|h\.?26[45]|1080p|720p|2160p|hdr|multi|sub|dub|vostfr|web-?dl|bluray|remux)\b""", RegexOption.IGNORE_CASE)
         private val episodeRe = Regex("""\s+[Ss]\d{1,2}\s*[Ee]\d{1,3}.*$""")
+
+        private val programmeNoise = Regex("^\\s*(new|live|premiere|repeat|film|movie)\\s*[:\\-]\\s*", RegexOption.IGNORE_CASE)
+        private val programmeTail = Regex("\\s*(\\((r|s|hd|new|\\d{4})\\)|\\[[^\\]]*]|[-:]\\s*(series|season|s)\\s*\\d+.*|\\s+s\\d+\\s*e\\d+.*|[-:]\\s*episode\\s*\\d+.*)\\s*$", RegexOption.IGNORE_CASE)
+
+        /** Guide titles like "New: Hamza's Hidden Wild Isles (R) - Series 2" → "Hamza's Hidden Wild Isles". */
+        fun programmeTitle(raw: String): String {
+            var s = raw.trim()
+            repeat(2) { s = programmeNoise.replace(s, "") }
+            repeat(3) { s = programmeTail.replace(s, "") }
+            return s.trim().trimEnd('.', '…').trim()
+        }
+
+        fun programmeKey(raw: String): String = ChannelMatcher.normalize(programmeTitle(raw))
 
         /** Provider names like "EN - The Batman (2022) [4K]" → "The Batman". */
         fun cleanTitle(name: String): String {
