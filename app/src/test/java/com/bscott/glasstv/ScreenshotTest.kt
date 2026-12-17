@@ -348,4 +348,6 @@ class ScreenshotTest {
         repeat(50) { if (repo.visible.value.channels.none { it.group == "Sports" }) Thread.sleep(50) }
         org.junit.Assert.assertTrue(repo.visible.value.channels.any { it.group == "Sports" })
     }
+
+    @Test fun s14_languages() = shot("14-languages") { com.bscott.glasstv.ui.LanguagesScreen(nav(Route.Languages)) }
 }

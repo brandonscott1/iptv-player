@@ -6,6 +6,7 @@ import com.bscott.glasstv.data.ProviderConfig
 import com.bscott.glasstv.data.ProviderType
 import com.bscott.glasstv.data.RawChannel
 import com.bscott.glasstv.data.TmdbClient
+import com.bscott.glasstv.data.Languages
 import com.bscott.glasstv.data.XmltvTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -119,5 +120,20 @@ class ParsersTest {
         assertEquals("4K", ChannelMatcher.cleanLabel("4K| \u1D41\u1D34\u1D30 \u00B3\u2078\u2074\u2070\u1D3E"))
         assertEquals("BBC One", ChannelMatcher.displayName("UK: BBC One"))
         assertEquals(ChannelMatcher.normalize("SKY PRIMAFILA 6"), ChannelMatcher.normalize("4K: SKY PRIMAFILA 6 \u1D41\u1D34\u1D30"))
+    }
+
+    @Test fun detectsCategoryLanguages() {
+        assertEquals("uk", Languages.detect("UK | Sports"))
+        assertEquals("uk", Languages.detect("UK SPORTS"))
+        assertEquals("ar", Languages.detect("|AR| Drama"))
+        assertEquals("fr", Languages.detect("FR: Cinéma"))
+        assertEquals("de", Languages.detect("DE - Sport"))
+        assertEquals("us", Languages.detect("USA ▸ Entertainment"))
+        assertEquals("ar", Languages.detect("ARABIC NEWS"))
+        assertEquals("it", Languages.detect("Movies Italian"))
+        assertEquals("exyu", Languages.detect("EX-YU | Filmovi"))
+        assertEquals(Languages.NONE, Languages.detect("In Cinemas"))
+        assertEquals(Languages.NONE, Languages.detect("4K| RELAX"))
+        assertEquals(Languages.NONE, Languages.detect("Action"))
     }
 }

@@ -11,8 +11,13 @@ import java.security.SecureRandom
 import java.util.UUID
 
 /** What a profile has chosen not to see. Groups are stored as "live:Name", "films:Name", "series:Name". */
-data class Hidden(val channels: Set<String> = emptySet(), val groups: Set<String> = emptySet()) {
-    val isEmpty: Boolean get() = channels.isEmpty() && groups.isEmpty()
+data class Hidden(
+    val channels: Set<String> = emptySet(),
+    val groups: Set<String> = emptySet(),
+    /** Hidden languages (Languages codes); applies to every category tagged with them, now or later. */
+    val langs: Set<String> = emptySet(),
+) {
+    val isEmpty: Boolean get() = channels.isEmpty() && groups.isEmpty() && langs.isEmpty()
     fun group(kind: String, name: String?) = name != null && groupKey(kind, name) in groups
 
     companion object {
@@ -248,7 +253,13 @@ class Store(private val context: Context) {
     private fun readHidden() = Hidden(
         channels = prefs.getStringSet("hiddenChannels", emptySet())!!.toSet(),
         groups = prefs.getStringSet("hiddenGroups", emptySet())!!.toSet(),
+        langs = prefs.getStringSet("hiddenLangs", emptySet())!!.toSet(),
     )
+
+    fun setHiddenLanguages(langs: Set<String>) {
+        prefs.edit().putStringSet("hiddenLangs", langs).apply()
+        _hidden.value = _hidden.value.copy(langs = langs.toSet())
+    }
 
     fun setChannelHidden(channelKey: String, hide: Boolean) {
         val set = _hidden.value.channels.toMutableSet()
@@ -267,7 +278,7 @@ class Store(private val context: Context) {
     }
 
     fun unhideAll() {
-        prefs.edit().remove("hiddenChannels").remove("hiddenGroups").apply()
+        prefs.edit().remove("hiddenChannels").remove("hiddenGroups").remove("hiddenLangs").apply()
         _hidden.value = Hidden()
     }
 

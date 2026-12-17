@@ -278,9 +278,10 @@ fun SettingsScreen(nav: Navigator) {
                 },
                 if (providers.isEmpty()) firstFr else null,
             )
-            if (providers.isNotEmpty()) ActionButton("Reload everything", Icons.Filled.Refresh, { repo.refresh(force = true) })
+            if (providers.isNotEmpty()) ActionButton("Reload", Icons.Filled.Refresh, { repo.refresh(force = true) })
             ActionButton("Profiles", null, { nav.go(Route.Profiles) })
-            if (providers.isNotEmpty()) ActionButton("Hidden channels & categories", null, { nav.go(Route.Hidden) })
+            if (providers.isNotEmpty()) ActionButton("Languages", null, { nav.go(Route.Languages) })
+            if (providers.isNotEmpty()) ActionButton("Hidden items", null, { nav.go(Route.Hidden) })
         }
 
         Spacer(Modifier.height(16.dp))

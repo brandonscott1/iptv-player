@@ -80,16 +80,20 @@ class Repository(private val context: Context) {
         ) {
             return out.copy(loading = c.loading, status = c.status, errors = c.errors, epgLoading = c.epgLoading, epg = c.epg)
         }
-        val channels = c.channels.filter { it.key !in h.channels && !h.group(Hidden.LIVE, it.group) }
-        val movies = c.movies.filter { !h.group(Hidden.FILMS, it.category) }
-        val series = c.series.filter { !h.group(Hidden.SERIES, it.category) }
+        // Language of each distinct category, worked out once per filter pass.
+        val langOf = HashMap<String?, Boolean>()
+        fun langHidden(cat: String?): Boolean =
+            h.langs.isNotEmpty() && langOf.getOrPut(cat) { Languages.detect(cat) in h.langs }
+        val channels = c.channels.filter { it.key !in h.channels && !h.group(Hidden.LIVE, it.group) && !langHidden(it.group) }
+        val movies = c.movies.filter { !h.group(Hidden.FILMS, it.category) && !langHidden(it.category) }
+        val series = c.series.filter { !h.group(Hidden.SERIES, it.category) && !langHidden(it.category) }
         val result = c.copy(
             channels = channels,
-            channelGroups = c.channelGroups.filter { !h.group(Hidden.LIVE, it) },
+            channelGroups = c.channelGroups.filter { !h.group(Hidden.LIVE, it) && !langHidden(it) },
             movies = movies,
-            movieCategories = c.movieCategories.filter { !h.group(Hidden.FILMS, it) },
+            movieCategories = c.movieCategories.filter { !h.group(Hidden.FILMS, it) && !langHidden(it) },
             series = series,
-            seriesCategories = c.seriesCategories.filter { !h.group(Hidden.SERIES, it) },
+            seriesCategories = c.seriesCategories.filter { !h.group(Hidden.SERIES, it) && !langHidden(it) },
         )
         memoIn = c to h
         memoOut = result
