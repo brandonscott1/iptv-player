@@ -215,10 +215,14 @@ fun FocusCard(
             }
             .drawBehind {
                 if (focused) {
-                    // Soft drop shadow: a few expanding translucent layers, offset downwards.
+                    // Soft drop shadow sized to the element: tight and light for buttons/tabs,
+                    // deeper only for artwork, so it never spills onto neighbours.
                     val r = corner.toPx()
-                    val dy = 10.dp.toPx()
-                    for ((grow, alpha) in listOf(2.dp to 0.22f, 7.dp to 0.12f, 14.dp to 0.07f, 24.dp to 0.035f)) {
+                    val small = style == FocusStyle.Pill || size.height < 60.dp.toPx()
+                    val dy = (if (small) 2.dp else 7.dp).toPx()
+                    val layers = if (small) listOf(1.dp to 0.16f, 3.dp to 0.08f, 5.dp to 0.04f)
+                    else listOf(2.dp to 0.18f, 6.dp to 0.10f, 11.dp to 0.05f, 17.dp to 0.025f)
+                    for ((grow, alpha) in layers) {
                         val g = grow.toPx()
                         drawRoundRect(
                             color = Color.Black.copy(alpha = alpha),
