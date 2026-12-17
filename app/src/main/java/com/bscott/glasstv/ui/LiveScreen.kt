@@ -421,7 +421,7 @@ private fun ChannelListPanel(
                     )
                 }
             }
-            T("OK  Watch     Hold OK  Options     ⏪ ⏩  Page     Back  Top", size = 11.sp, color = G.TextFaint, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
+            T("OK  Watch     Hold OK  Options     Rewind / Fast-forward  Page     Back  Top", size = 11.sp, color = G.TextFaint, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
         }
     }
 }
