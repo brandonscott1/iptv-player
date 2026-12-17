@@ -22,7 +22,7 @@ data class StreamSource(
     val providerName: String,
     val url: String,
     val userAgent: String,
-)
+) : java.io.Serializable
 
 /** A live channel exactly as one provider lists it. */
 data class RawChannel(
@@ -47,14 +47,14 @@ data class Channel(
     val sources: List<StreamSource>,
     val quality: String?,
     val catchup: Boolean,
-)
+) : java.io.Serializable
 
 data class Programme(
     val start: Long,
     val end: Long,
     val title: String,
     val desc: String?,
-)
+) : java.io.Serializable
 
 data class VodItem(
     val key: String,
@@ -72,7 +72,7 @@ data class VodItem(
     /** Wide artwork, when known (TMDB or provider detail). */
     val backdrop: String? = null,
     val plot: String? = null,
-)
+) : java.io.Serializable
 
 data class Episode(
     val key: String,
@@ -83,7 +83,7 @@ data class Episode(
     val image: String?,
     val plot: String?,
     val source: StreamSource,
-)
+) : java.io.Serializable
 
 data class SeriesItem(
     val key: String,
@@ -101,7 +101,7 @@ data class SeriesItem(
     val seriesId: String?,
     /** Pre-parsed episodes for M3U-derived series. */
     val m3uEpisodes: List<Episode>? = null,
-)
+) : java.io.Serializable
 
 data class MovieDetail(
     val item: VodItem,
@@ -130,7 +130,7 @@ data class AccountInfo(
     val activeConnections: Int?,
     val maxConnections: Int?,
     val formats: List<String>,
-) {
+) : java.io.Serializable {
     val active: Boolean get() = status.equals("Active", ignoreCase = true)
     val full: Boolean get() = activeConnections != null && maxConnections != null && maxConnections > 0 && activeConnections >= maxConnections
 

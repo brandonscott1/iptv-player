@@ -101,6 +101,80 @@ class Repository(private val context: Context) {
 
     fun newProviderId(): String = UUID.randomUUID().toString().take(8)
 
+    // ---------------------------------------------------------------- saved library
+
+    /** Everything needed to show the library instantly on the next launch. */
+    private class Snapshot(
+        val savedAt: Long,
+        val providersSig: String,
+        val channels: List<Channel>,
+        val channelGroups: List<String>,
+        val movies: List<VodItem>,
+        val movieCategories: List<String>,
+        val series: List<SeriesItem>,
+        val seriesCategories: List<String>,
+        val epg: Map<String, List<Programme>>,
+        val accounts: Map<String, AccountInfo>,
+    ) : java.io.Serializable
+
+    private val snapshotFile = File(context.filesDir, "library-v1.bin")
+
+    private fun providersSig(): String =
+        store.providers.value.joinToString("|") { "${it.id}/${it.type}/${it.url}/${it.username}/${it.liveFormat}/${it.epgUrl}" }
+
+    /**
+     * App start: show the saved library straight away (like other IPTV apps), then
+     * refresh in the background only if it's getting old or the providers changed.
+     */
+    fun start() {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            val snap = readSnapshot()
+            if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
+                val c = Catalogue(
+                    channels = snap.channels, channelGroups = snap.channelGroups,
+                    movies = snap.movies, movieCategories = snap.movieCategories,
+                    series = snap.series, seriesCategories = snap.seriesCategories,
+                    epg = snap.epg, accounts = snap.accounts,
+                )
+                _catalogue.value = c
+                enrichInBackground(c)
+                val age = System.currentTimeMillis() - snap.savedAt
+                if (age > SNAPSHOT_REFRESH_MS) load(force = false)
+            } else {
+                load(force = false)
+            }
+        }
+    }
+
+    private fun readSnapshot(): Snapshot? = try {
+        if (!snapshotFile.exists()) null
+        else java.io.ObjectInputStream(java.io.BufferedInputStream(snapshotFile.inputStream(), 256 * 1024)).use { it.readObject() as? Snapshot }
+    } catch (e: Exception) {
+        Log.w(TAG, "Saved library unreadable, reloading", e)
+        snapshotFile.delete()
+        null
+    }
+
+    private fun saveSnapshot(c: Catalogue) {
+        if (c.channels.isEmpty() && c.movies.isEmpty()) return
+        try {
+            val tmp = File(snapshotFile.path + ".tmp")
+            java.io.ObjectOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 256 * 1024)).use {
+                it.writeObject(
+                    Snapshot(
+                        System.currentTimeMillis(), providersSig(), ArrayList(c.channels), ArrayList(c.channelGroups),
+                        ArrayList(c.movies), ArrayList(c.movieCategories), ArrayList(c.series), ArrayList(c.seriesCategories),
+                        HashMap(c.epg), HashMap(c.accounts),
+                    )
+                )
+            }
+            if (!tmp.renameTo(snapshotFile)) { snapshotFile.delete(); tmp.renameTo(snapshotFile) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not save library", e)
+        }
+    }
+
     fun refresh(force: Boolean = false) {
         loadJob?.cancel()
         loadJob = scope.launch { load(force) }
@@ -129,7 +203,8 @@ class Repository(private val context: Context) {
             _catalogue.value = Catalogue(status = "Add a provider in Settings")
             return
         }
-        _catalogue.update { it.copy(loading = true, status = "Loading channels…", errors = emptyList()) }
+        val hadLibrary = _catalogue.value.channels.isNotEmpty()
+        _catalogue.update { it.copy(loading = !hadLibrary, status = if (hadLibrary) "Updating…" else "Loading channels…", errors = emptyList()) }
 
         val errors = ArrayList<String>()
         val accounts = HashMap<String, AccountInfo>()
@@ -252,6 +327,7 @@ class Repository(private val context: Context) {
             byChannel[ch.key] = list.sortedBy { it.start }.distinctBy { it.start }
         }
         _catalogue.update { it.copy(epg = byChannel, epgLoading = false, status = "") }
+        saveSnapshot(_catalogue.value)
     }
 
     suspend fun movieDetail(item: VodItem): MovieDetail = withContext(Dispatchers.IO) {
@@ -351,5 +427,9 @@ class Repository(private val context: Context) {
         _catalogue.value = c
     }
 
-    companion object { private const val TAG = "Repository" }
+    companion object {
+        private const val TAG = "Repository"
+        /** Saved library older than this is refreshed quietly in the background. */
+        private const val SNAPSHOT_REFRESH_MS = 8 * 60 * 60 * 1000L
+    }
 }

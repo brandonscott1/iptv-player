@@ -40,7 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.bscott.glasstv.data.Updater
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -91,7 +93,14 @@ fun TextInputDialog(
                 textStyle = TextStyle(color = G.Text, fontSize = 16.sp, fontFamily = Inter),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboardType, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onDone = { onDone(text.trim()) }),
+                // Fire TV keyboards send Next / Go / Search instead of Done: accept them all.
+                keyboardActions = KeyboardActions(
+                    onDone = { onDone(text.trim()) },
+                    onNext = { onDone(text.trim()) },
+                    onGo = { onDone(text.trim()) },
+                    onSearch = { onDone(text.trim()) },
+                    onSend = { onDone(text.trim()) },
+                ),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = G.Accent, unfocusedBorderColor = G.Edge,
                     focusedTextColor = G.Text, unfocusedTextColor = G.Text, cursorColor = G.Accent,
@@ -114,6 +123,46 @@ fun SettingsScreen(nav: Navigator) {
     val repo = GlassApp.repo
     val providers by repo.store.providers.collectAsState()
     val cat by repo.catalogue.collectAsState()
+    val ctx = LocalContext.current
+    val updateScope = rememberCoroutineScope()
+    var release by remember { mutableStateOf<Updater.Release?>(null) }
+    var updateText by remember { mutableStateOf("Checking for updates…") }
+    var updateBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        updateText = try {
+            val r = Updater.latest()
+            release = r
+            if (r.build > Updater.currentBuild) "Build ${r.build} is available – select to install"
+            else "Up to date (build ${Updater.currentBuild})"
+        } catch (e: Exception) {
+            "Couldn't check: ${e.message ?: "no connection"}"
+        }
+    }
+    fun runUpdate() {
+        val r = release ?: return
+        if (updateBusy || r.build <= Updater.currentBuild) return
+        if (!Updater.canInstall(ctx)) {
+            updateText = "Allow GlassTV to install apps on the next screen, then select this again"
+            Updater.openInstallPermission(ctx)
+            return
+        }
+        updateBusy = true
+        updateScope.launch {
+            try {
+                var last = -1
+                val apk = Updater.download(ctx, r) { p ->
+                    val pct = (p * 100).toInt()
+                    if (pct != last) { last = pct; updateText = "Downloading build ${r.build}… $pct%" }
+                }
+                updateText = "Installing… choose Update on the next screen"
+                Updater.install(ctx, apk)
+            } catch (e: Exception) {
+                updateText = "Update failed: ${e.message}"
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
     var tmdbEditing by remember { mutableStateOf(false) }
     var tmdbStatus by remember { mutableStateOf("Checking…") }
     var tmdbCheck by remember { mutableStateOf(0) }
@@ -236,6 +285,8 @@ fun SettingsScreen(nav: Navigator) {
 
         Spacer(Modifier.height(16.dp))
         FieldRow("TMDB artwork", tmdbStatus) { tmdbEditing = true }
+        Spacer(Modifier.height(8.dp))
+        FieldRow("App update", updateText) { runUpdate() }
 
         Spacer(Modifier.height(16.dp))
         Column(Modifier.fillMaxWidth().glass(corner = 14.dp).padding(14.dp)) {

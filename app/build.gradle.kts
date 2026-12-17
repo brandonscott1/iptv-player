@@ -18,6 +18,8 @@ android {
         // TMDB key comes from the TMDB_API_KEY GitHub secret (empty locally / in tests).
         val tmdbKey = (System.getenv("TMDB_API_KEY") ?: "").replace("\"", "").trim()
         buildConfigField("String", "TMDB_KEY", "\"$tmdbKey\"")
+        // In-app updates come from this repo's "latest" release.
+        buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "brandonscott1/iptv-player"}\"")
     }
 
     // Fixed sideload key so each new APK installs over the previous one.

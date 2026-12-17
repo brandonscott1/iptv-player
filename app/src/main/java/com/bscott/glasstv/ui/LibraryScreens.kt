@@ -62,6 +62,7 @@ import com.bscott.glasstv.data.Hidden
 import com.bscott.glasstv.data.MovieDetail
 import com.bscott.glasstv.data.SeriesDetail
 import com.bscott.glasstv.data.TmdbEpisode
+import com.bscott.glasstv.data.VodItem
 import com.bscott.glasstv.data.WatchProgress
 
 // ---------------------------------------------------------------- grids
@@ -271,8 +272,14 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     val posterImg = item.poster ?: tmdb?.poster
     val runtimeSecs = detail?.durationSecs ?: tmdb?.runtimeMins?.times(60)
     val similar = remember(cat.movies, item.key) {
-        val same = cat.movies.filter { it.key != item.key && it.category == item.category }
-        (same + cat.movies.filter { it.key != item.key && it !in same }).take(16)
+        // Linear and capped: big libraries have tens of thousands of films.
+        val out = ArrayList<VodItem>(16)
+        for (m in cat.movies) { if (out.size >= 16) break; if (m.key != item.key && m.category == item.category) out.add(m) }
+        if (out.size < 16) {
+            val taken = out.mapTo(HashSet()) { it.key }
+            for (m in cat.movies) { if (out.size >= 16) break; if (m.key != item.key && m.key !in taken) out.add(m) }
+        }
+        out
     }
     val posterOnly = wide == null && posterImg != null
     val genre = detail?.genre?.split(',')?.firstOrNull()?.trim() ?: item.category ?: tmdb?.genres?.firstOrNull()

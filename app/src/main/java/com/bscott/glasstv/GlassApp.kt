@@ -21,7 +21,7 @@ class GlassApp : Application(), ImageLoaderFactory {
         instance = this
         repository = Repository(this)
         player = PlayerController(this)
-        repository.refresh()
+        repository.start()
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
