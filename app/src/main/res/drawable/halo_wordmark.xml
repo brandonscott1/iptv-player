@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HALO wordmark (from the brand SVG), cropped to the lettering. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="103.1dp" android:height="20.2dp"
+    android:viewportWidth="1041" android:viewportHeight="202">
+    <group android:translateX="-374" android:translateY="-342">
+        <path android:fillColor="#FFFFFF" android:pathData="M374 342H423V417H531V342H581V544H531V460H423V544H374Z"/>
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M603 544L701 342H753L852 544H799L779 500H675L655 544ZM693 459H761L727 384Z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M876 342H925V500H1030V544H876Z"/>
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M1415 443A193.5 81 0 1 1 1028 443A193.5 81 0 1 1 1415 443ZM1373 443A151.5 44 0 1 0 1070 443A151.5 44 0 1 0 1373 443Z"/>
+    </group>
+</vector>

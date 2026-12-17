@@ -161,7 +161,8 @@ fun ProfilesScreen(nav: Navigator) {
             Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                HaloWordmark(height = 24.dp)
                 Spacer(Modifier.weight(1f))
                 Clock()
             }

@@ -38,6 +38,7 @@ enum class Tab(val label: String, val route: Route) {
 @Composable
 fun TabBar(current: Tab?, nav: Navigator, modifier: Modifier = Modifier, focusRequester: FocusRequester? = null) {
     Box(modifier.fillMaxWidth().height(40.dp)) {
+        HaloWordmark(height = 18.dp, modifier = Modifier.align(Alignment.CenterStart), color = Color(0xF2FFFFFF))
         Row(
             Modifier.align(Alignment.Center).glass(corner = 20.dp, tint = Color(0x40121826)).padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
