@@ -53,7 +53,7 @@ fun HaloSplash(animate: Boolean = true) {
     }
     Box(Modifier.fillMaxSize().background(G.Bg), contentAlignment = Alignment.Center) {
         Canvas(
-            Modifier.size(250.dp).graphicsLayer {
+            Modifier.size(340.dp).graphicsLayer {
                 val a = appear.value
                 alpha = a
                 scaleX = 0.86f + 0.14f * a; scaleY = scaleX
@@ -65,7 +65,7 @@ fun HaloSplash(animate: Boolean = true) {
             drawCircle(brush = G.ProfileRing, radius = r, alpha = 0.95f, style = Stroke(3.dp.toPx()))
         }
         HaloWordmark(
-            height = 40.dp,
+            height = 34.dp,
             modifier = Modifier.graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 10.dp.toPx() },
         )
     }
