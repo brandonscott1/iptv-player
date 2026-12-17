@@ -106,6 +106,15 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
     }
 
     /** IMDb id for a TMDB film/series (for intro-timestamp lookups); cached a month. */
+    /** TMDB's "recommendations" for a title, topped up with "similar" when there are few. */
+    fun recommendations(tv: Boolean, id: Int): List<TmdbListItem> {
+        val type = if (tv) "tv" else "movie"
+        fun read(path: String) = runCatching { get(path, maxAgeMs = 3L * 24 * 60 * 60 * 1000).optJSONArray("results") }.getOrNull()
+            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> listItem(o, tv) } } }.orEmpty()
+        val rec = read("/$type/$id/recommendations")
+        return if (rec.size >= 12) rec else (rec + read("/$type/$id/similar")).distinctBy { it.id }
+    }
+
     fun imdbId(tv: Boolean, id: Int): String? =
         runCatching { get(if (tv) "/tv/$id/external_ids" else "/movie/$id/external_ids", maxAgeMs = 30L * 24 * 60 * 60 * 1000) }
             .getOrNull()?.str("imdb_id")?.takeIf { it.startsWith("tt") }

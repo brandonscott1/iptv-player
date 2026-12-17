@@ -146,6 +146,17 @@ fun HomeScreen(nav: Navigator) {
         }
     }
 
+    // Personal rows: the next episode of what you're watching, sport on now, recommendations.
+    val upNext by produceState(emptyList<com.bscott.glasstv.data.Repository.UpNextItem>(), progress, cat.series) {
+        value = runCatching { repo.upNext(cat, progress) }.getOrDefault(emptyList())
+    }
+    val sportRow: List<Channel> by produceState(emptyList<Channel>(), cat.channels, cat.epg, favourites, now / 60_000) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { repo.liveSport(cat, favourites, now) }
+    }
+    val becauseRows by produceState(emptyList<com.bscott.glasstv.data.TmdbRow>(), progress.size, cat.movies, cat.series) {
+        value = runCatching { repo.becauseYouWatched(cat, progress) }.getOrDefault(emptyList())
+    }
+
     val listState = rememberLazyListState()
     var heroFocused by remember { mutableStateOf(false) }
     LaunchedEffect(heroFocused) {
@@ -205,6 +216,32 @@ fun HomeScreen(nav: Navigator) {
                     ) { openProgress(nav, cat, w) }
                 }
             }
+            if (upNext.isNotEmpty()) shelf("upnext", "Up Next") {
+                items(upNext, key = { it.episode.key }) { u ->
+                    val s = u.series
+                    val ep = u.episode
+                    val art = wideArt(rememberTitled(true, s.tmdbId ?: tmdb[s.key]?.id), ep.image ?: s.backdrop ?: s.cover)
+                    WideCard(
+                        image = art.image ?: ep.image ?: s.backdrop, logo = art.logo, titleOnArt = art.needsTitle || !art.resolved,
+                        title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(s.name), subtitle = "",
+                        right = "S${ep.season}, E${ep.episode}", caption = false,
+                    ) {
+                        nav.go(
+                            Route.Play(
+                                PlayRequest(
+                                    progressKey = ep.key, kind = "episode", title = s.name,
+                                    subtitle = "S${ep.season} E${ep.episode} · ${ep.title}",
+                                    image = ep.image ?: s.backdrop ?: s.cover, sources = listOf(ep.source), refKey = s.key,
+                                    season = ep.season, episode = ep.episode,
+                                )
+                            )
+                        )
+                    }
+                }
+            }
+            if (sportRow.isNotEmpty()) shelf("sport", "Live Sport Now") {
+                items(sportRow, key = { it.key }) { ch -> LiveCard(cat, ch, now) { nav.go(Route.Live(ch.key, showList = false)) } }
+            }
             if (liveRow.isNotEmpty()) shelf("live", "On Now") {
                 items(liveRow, key = { it.key }) { ch -> LiveCard(cat, ch, now) { nav.go(Route.Live(ch.key, showList = false)) } }
             }
@@ -215,7 +252,7 @@ fun HomeScreen(nav: Navigator) {
                     }
                 }
             }
-            homeRows.forEach { row ->
+            (becauseRows.take(1) + homeRows.take(2) + becauseRows.drop(1) + homeRows.drop(2)).forEach { row ->
                 shelf("tmdb-${row.id}", row.title) {
                     items(row.items, key = { it.key }) { it ->
                         val art = rememberCardArt(it)

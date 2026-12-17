@@ -530,6 +530,79 @@ class Repository(private val context: Context) {
     }
 
     /** The episode after [season]/[episode] in a series (next in the season, else first of the next). */
+    // ---------------------------------------------------------------- personal Home rows
+
+    data class UpNextItem(val series: SeriesItem, val episode: Episode)
+
+    /**
+     * Up next: for series whose latest watched episode is finished, the following episode
+     * (including ones added since — new episodes show up here). Most recent first.
+     */
+    suspend fun upNext(cat: Catalogue, progress: Map<String, WatchProgress>, limit: Int = 12): List<UpNextItem> = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - 120L * 24 * 60 * 60 * 1000
+        val latest = progress.values.asSequence()
+            .filter { it.kind == "episode" && it.updatedAt > cutoff }
+            .sortedByDescending { it.updatedAt }
+            .distinctBy { it.refKey }.take(20).toList()
+        val out = ArrayList<UpNextItem>()
+        for (w in latest) {
+            if (out.size >= limit) break
+            if (!w.watched) continue
+            val s = cat.seriesByKey[w.refKey] ?: continue
+            val ep = runCatching { nextEpisode(s, w.season, w.episode) }.getOrNull() ?: continue
+            if ((progress[ep.key]?.fraction ?: 0f) > 0.02f) continue
+            out.add(UpNextItem(s, ep))
+        }
+        out
+    }
+
+    /** "Because you watched X": TMDB recommendations for your two latest titles, kept to what you have. */
+    suspend fun becauseYouWatched(cat: Catalogue, progress: Map<String, WatchProgress>): List<TmdbRow> = withContext(Dispatchers.IO) {
+        val client = tmdbClient() ?: return@withContext emptyList()
+        val seen = progress.values.mapTo(HashSet()) { it.refKey }
+        val seeds = progress.values.asSequence()
+            .filter { it.kind != "catchup" && (it.fraction >= 0.25f) }
+            .sortedByDescending { it.updatedAt }
+            .distinctBy { it.refKey }.take(2).toList()
+        if (seeds.isEmpty()) return@withContext emptyList()
+        val matcher = LibraryMatcher(cat)
+        seeds.mapNotNull { w ->
+            val tv = w.kind == "episode"
+            val (name, id) = if (tv) {
+                val s = cat.seriesByKey[w.refKey] ?: return@mapNotNull null
+                s.name to (s.tmdbId ?: _tmdb.value[s.key]?.id ?: runCatching { tmdbForSeries(s) }.getOrNull()?.id)
+            } else {
+                val m = cat.movieByKey[w.refKey] ?: return@mapNotNull null
+                m.name to (m.tmdbId ?: _tmdb.value[m.key]?.id ?: runCatching { tmdbForMovie(m) }.getOrNull()?.id)
+            }
+            id ?: return@mapNotNull null
+            val keys = HashSet<String>()
+            val items = runCatching { client.recommendations(tv, id) }.getOrNull().orEmpty().mapNotNull { t ->
+                val (key, title, year) = if (tv) matcher.series(t)?.let { Triple(it.key, it.name, it.year) } ?: return@mapNotNull null
+                else matcher.movie(t)?.let { Triple(it.key, it.name, it.year) } ?: return@mapNotNull null
+                if (key == w.refKey || key in seen || !keys.add(key)) return@mapNotNull null
+                TmdbRowItem(key, tv, t.id, t.title.ifBlank { title }, t.year ?: year, t.rating, t.poster, t.backdrop)
+            }.take(20)
+            if (items.size < 4) null
+            else TmdbRow("byw-${w.refKey}", "Because you watched ${ChannelMatcher.cleanVodTitle(name)}", tv, items)
+        }
+    }
+
+    /** Sport on now: sport channels showing a live event (from the guide), one card per event. */
+    fun liveSport(cat: Catalogue, favourites: Set<String>, now: Long = System.currentTimeMillis(), limit: Int = 16): List<Channel> {
+        val out = ArrayList<Channel>()
+        val events = HashSet<String>()
+        val ordered = cat.channels.sortedByDescending { it.key in favourites }
+        for (ch in ordered) {
+            if (out.size >= limit) break
+            if (!isSportChannel(ch)) continue
+            val cur = cat.nowNext(ch, now).first ?: continue
+            if (!LIVE_EVENT.containsMatchIn(cur.title)) continue
+            if (events.add(ChannelMatcher.normalize(cur.title.replace(LIVE_WORD, "")))) out.add(ch)
+        }
+        return out
+    }
+
     suspend fun nextEpisode(series: SeriesItem, season: Int, episode: Int): Episode? {
         val seasons = runCatching { seriesDetail(seriesAsChosen(series)) }.getOrNull()?.seasons ?: return null
         val ordered = seasons.toSortedMap().values.flatMap { eps -> eps.sortedBy { it.episode } }
@@ -842,3 +915,10 @@ internal object IndexCache {
         return value
     }
 }
+
+private val SPORT_NAMES = Regex("(?i)sport|dazn|espn|bein|eurosport|laliga|premier ?league|\\bnfl\\b|\\bnba\\b|\\bnhl\\b|\\bmlb\\b|\\bufc\\b|mutv|lfc ?tv|racing ?tv|sky ?sports|tnt ?sports|\\bpdc\\b|golf|cricket|f1|formula")
+private val LIVE_EVENT = Regex("(?i)\\blive\\b|\\bv\\.?\\s|\\svs\\.?\\s")
+private val LIVE_WORD = Regex("(?i)^\\s*live:?\\s*|\\s*\\(live\\)|\\blive\\b")
+
+internal fun isSportChannel(ch: Channel): Boolean =
+    SPORT_NAMES.containsMatchIn(ch.name) || (ch.group?.let { SPORT_NAMES.containsMatchIn(it) } == true)
