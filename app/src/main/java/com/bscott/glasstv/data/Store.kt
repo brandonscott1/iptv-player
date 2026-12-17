@@ -77,6 +77,10 @@ class Store(private val context: Context) {
     /** Channels and categories this profile has hidden. */
     val hidden: StateFlow<Hidden> get() = _hidden
 
+    /** Films and series saved for later, newest first: entries are [myListFilm]/[myListSeries] ids. */
+    private val _myList: MutableStateFlow<List<String>>
+    val myList: StateFlow<List<String>> get() = _myList
+
     init {
         if (_profiles.value.isEmpty()) migrateToFirstProfile()
         val lastId = global.getString("activeProfile", null)
@@ -250,9 +254,6 @@ class Store(private val context: Context) {
 
     // ---------------------------------------------------------------- My List (per profile)
 
-    /** Films and series saved for later, newest first: entries are [myListFilm]/[myListSeries] ids. */
-    private val _myList: MutableStateFlow<List<String>>
-    val myList: StateFlow<List<String>> get() = _myList
 
     private fun readMyList(): List<String> = prefs.getString("myList", "").orEmpty().split('\n').filter { it.isNotBlank() }
 
