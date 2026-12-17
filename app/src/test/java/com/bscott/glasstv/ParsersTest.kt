@@ -193,4 +193,10 @@ class ParsersTest {
         assertEquals(snap.channelGroups + snap.movieCategories + snap.seriesCategories, back.channelGroups + back.movieCategories + back.seriesCategories)
         assertEquals("sig", back.providersSig)
     }
+
+    @Test fun detectsLanguageByScript() {
+        assertEquals("ar", Languages.detect("أفلام أجنبية 2026"))
+        assertEquals("ru", Languages.detect("Русские фильмы"))
+        assertEquals(Languages.NONE, Languages.detect("Action 2026"))
+    }
 }

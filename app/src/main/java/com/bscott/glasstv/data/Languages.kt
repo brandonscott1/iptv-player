@@ -72,6 +72,30 @@ object Languages {
     private val leadingToken = Regex("""^[\W_]*([A-Za-z]{2,6}(?:-[A-Za-z]{2})?)(?=$|[\W_])(.?)""")
     private val wordRe = Regex("""[\p{L}]+""")
 
+    private fun script(s: String): String? {
+        for (c in s) {
+            when (Character.UnicodeScript.of(c.code)) {
+                Character.UnicodeScript.ARABIC -> return "ar"
+                Character.UnicodeScript.CYRILLIC -> return "ru"
+                Character.UnicodeScript.GREEK -> return "gr"
+                Character.UnicodeScript.HEBREW -> return "il"
+                Character.UnicodeScript.DEVANAGARI, Character.UnicodeScript.TAMIL, Character.UnicodeScript.TELUGU,
+                Character.UnicodeScript.GURMUKHI, Character.UnicodeScript.GUJARATI, Character.UnicodeScript.MALAYALAM,
+                Character.UnicodeScript.KANNADA -> return "in"
+                Character.UnicodeScript.BENGALI -> return "bd"
+                Character.UnicodeScript.HAN -> return "cn"
+                Character.UnicodeScript.HANGUL -> return "kr"
+                Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> return "jp"
+                Character.UnicodeScript.THAI -> return "th"
+                Character.UnicodeScript.ARMENIAN -> return "am"
+                Character.UnicodeScript.GEORGIAN -> return "ge"
+                Character.UnicodeScript.ETHIOPIC -> return "et"
+                else -> Unit
+            }
+        }
+        return null
+    }
+
     fun label(code: String): String = if (code == NONE) "No language tag" else labels[code] ?: code.uppercase()
 
     /** Language code for a category name, or [NONE]. */
@@ -90,6 +114,8 @@ object Languages {
         val ws = wordRe.findAll(s).map { it.value }.toList()
         ws.firstOrNull()?.let { first -> codes[first]?.takeIf { first.length >= 3 }?.let { return it } }
         for (w in ws) words[w]?.let { return it }
+        // No tag or name in Latin letters: go by the script it's written in ("أفلام أجنبية 2026").
+        script(s)?.let { return it }
         return NONE
     }
 }

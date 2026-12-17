@@ -276,7 +276,7 @@ private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<Watch
         out.add(
             Hero(
                 m.key, m.name, wide(m.key, m.backdrop), t?.logo,
-                listOfNotNull("Film", m.year ?: t?.year, m.category ?: t?.genres?.firstOrNull(), t?.runtimeMins?.let { formatDuration(it * 60) }, (m.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
+                listOfNotNull("Film", m.year ?: t?.year, t?.genres?.firstOrNull(), t?.runtimeMins?.let { formatDuration(it * 60) }, (m.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
                 m.plot ?: t?.overview, "Play",
                 onPrimary = { nav.go(Route.Film(m.key)) }, onInfo = { nav.go(Route.Film(m.key)) },
             )

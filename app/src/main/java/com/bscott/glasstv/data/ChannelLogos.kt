@@ -41,6 +41,10 @@ object ChannelLogos {
     private val numberWords = mapOf("1" to "one", "2" to "two", "3" to "three", "4" to "four", "5" to "five")
     private val wordNumbers = numberWords.entries.associate { (k, v) -> v to k }
 
+    private val countryWords = setOf("uk", "gb", "us", "usa", "eng", "ie")
+    // Provider spellings → the collection's ("SKY SPORT MAIN EVENT" → sky sports main event).
+    private val aliases = mapOf("sport" to "sports", "ent" to "entertainment", "intl" to "international", "doc" to "documentary")
+
     private fun key(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
 
     /** Logo URL for a provider channel name, or null when the collection has no match. */
@@ -56,12 +60,13 @@ object ChannelLogos {
             .replace("+", " plus ")
             .replace(quality, " ")
             .replace(Regex("[^a-z0-9 ]"), " ")
-        val words = s.split(' ').filter { it.isNotBlank() }
+        val words = s.split(' ').filter { it.isNotBlank() }.let { w -> if (w.size > 1 && w.last() in countryWords) w.dropLast(1) else w }
         if (words.isEmpty()) return null
         // Try the full name, then drop trailing words ("bbc one london" → "bbc one"), keeping two words at least.
         for (n in words.size downTo minOf(2, words.size)) {
             val w = words.take(n)
-            for (variant in listOf(w, w.map { numberWords[it] ?: it }, w.map { wordNumbers[it] ?: it })) {
+            val base = listOf(w, w.map { numberWords[it] ?: it }, w.map { wordNumbers[it] ?: it })
+            for (variant in base + base.map { v -> v.map { aliases[it] ?: it } }) {
                 idx[variant.joinToString("")]?.let { return it }
             }
         }

@@ -348,7 +348,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
         }
     }
     val posterOnly = wide == null && posterImg != null
-    val genre = detail?.genre?.split(',')?.firstOrNull()?.trim() ?: item.category ?: tmdb?.genres?.firstOrNull()
+    val genre = detail?.genre?.split(',')?.firstOrNull()?.trim() ?: tmdb?.genres?.firstOrNull()
     val resumable = progress != null && !progress.watched && progress.positionMs > 0
 
     val detailList = rememberLazyListState()
@@ -424,7 +424,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                     T("About", size = 16.sp, weight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                        InfoColumn("Genre", detail?.genre ?: tmdb?.genres?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: item.category)
+                        InfoColumn("Genre", detail?.genre ?: tmdb?.genres?.takeIf { it.isNotEmpty() }?.joinToString(", "))
                         InfoColumn("Released", item.year ?: detail?.year ?: tmdb?.year)
                         InfoColumn("Runtime", formatDuration(runtimeSecs))
                         InfoColumn("Rating", (item.rating ?: tmdb?.rating)?.let { "★ $it" })
