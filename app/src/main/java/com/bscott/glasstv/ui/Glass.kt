@@ -98,6 +98,11 @@ object G {
     val Accent = Color(0xFF4C8DFF)
     val Live = Color(0xFFFF4B4B)
     val Track = Color(0x33FFFFFF)
+    /** Focused profile ring: white glass with a soft iridescent shimmer (the Halo logo's rim, washed towards white). */
+    val ProfileRing: Brush = Brush.sweepGradient(
+        listOf(Color(0xFF8B5CF6), Color(0xFF3B82F6), Color(0xFF22D3EE), Color(0xFF34D399), Color(0xFFFACC15), Color(0xFFFB7185), Color(0xFF8B5CF6))
+            .map { androidx.compose.ui.graphics.lerp(it, Color.White, 0.74f) }
+    )
 
     val SafeH = 56.dp
     val SafeV = 48.dp

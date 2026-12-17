@@ -231,7 +231,7 @@ private fun ProfileTile(
             FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 60.dp, style = FocusStyle.Lift, tint = Color.Transparent, focusedScale = 1f, onFocusChange = { focused = it }) {
                 Box {
                     art()
-                    if (focused) Box(Modifier.matchParentSize().border(3.dp, Color.White, CircleShape))
+                    if (focused) Box(Modifier.matchParentSize().border(3.dp, G.ProfileRing, CircleShape))
                 }
             }
             if (badge != null) {
