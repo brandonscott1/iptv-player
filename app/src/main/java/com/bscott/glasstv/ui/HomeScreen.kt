@@ -264,7 +264,7 @@ private fun HeroBlock(
         TabBar(Tab.Home, nav)
         Spacer(Modifier.weight(1f))
         if (hero == null) {
-            T(if (loading) "Loading your library…" else status.ifBlank { "Welcome to GlassTV" }, size = 40.sp, weight = FontWeight.Bold)
+            T(if (loading) "Loading your library…" else status.ifBlank { "Welcome to Halo" }, size = 40.sp, weight = FontWeight.Bold)
             return@Column
         }
         TitleOrLogo(hero.title, hero.logo)

@@ -142,7 +142,7 @@ fun SettingsScreen(nav: Navigator) {
         val r = release ?: return
         if (updateBusy || r.build <= Updater.currentBuild) return
         if (!Updater.canInstall(ctx)) {
-            updateText = "Allow GlassTV to install apps on the next screen, then select this again"
+            updateText = "Allow Halo to install apps on the next screen, then select this again"
             Updater.openInstallPermission(ctx)
             return
         }
@@ -319,7 +319,7 @@ fun SettingsScreen(nav: Navigator) {
             if (providers.size > 1) T("$failover channels have a backup source", size = 12.sp, color = G.TextDim)
             cat.errors.forEach { T(it, size = 11.sp, color = Color(0xFFFFB4A8), maxLines = 2) }
             Spacer(Modifier.height(6.dp))
-            T("GlassTV ${BuildConfig.VERSION_NAME}", size = 11.sp, color = G.TextFaint)
+            T("Halo ${BuildConfig.VERSION_NAME}", size = 11.sp, color = G.TextFaint)
             T("Film and series artwork and details from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.", size = 10.sp, color = G.TextFaint, maxLines = 2)
         }
     }
