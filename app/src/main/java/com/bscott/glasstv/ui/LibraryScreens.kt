@@ -126,7 +126,7 @@ fun PosterGridScreen(
 
     hideAsk?.let { name ->
         OptionsDialog(
-            title = name,
+            title = com.bscott.glasstv.data.ChannelMatcher.cleanLabel(name),
             subtitle = "Hidden categories disappear for this profile. Bring them back in Settings → Hidden channels & categories.",
             options = listOf(MenuOption("Hide this category", Icons.Outlined.VisibilityOff) {
                 GlassApp.repo.store.setGroupHidden(kind, name, true)
@@ -161,7 +161,7 @@ fun CategoryChips(
                         Box(Modifier.size(6.dp).clip(CircleShape).background(G.Accent))
                         Spacer(Modifier.width(6.dp))
                     }
-                    T(c, size = 12.sp)
+                    T(com.bscott.glasstv.data.ChannelMatcher.cleanLabel(c), size = 12.sp)
                 }
             }
         }

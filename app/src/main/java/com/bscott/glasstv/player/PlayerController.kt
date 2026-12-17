@@ -9,6 +9,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -43,6 +44,8 @@ class PlayerController(context: Context) {
         val status: Status,
         /** How many times every source has been tried; a second pass covers short outages. */
         val round: Int = 0,
+        /** Quick retries of the current source (connection-limit errors clear in a second). */
+        val sameRetries: Int = 0,
     ) {
         val current: StreamSource? get() = sources.getOrNull(index)
     }
@@ -99,7 +102,23 @@ class PlayerController(context: Context) {
                     player.prepare()
                     return
                 }
-                failover(error.errorCodeName)
+                val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val s = _session.value
+                // 403/429/458/509/5xx are usually "too many connections" or a busy server:
+                // give the same stream one more go before moving on.
+                if (http != null && (http in setOf(403, 429, 458, 509) || http >= 500) && s != null && s.sameRetries < 1) {
+                    _notices.tryEmit("${s.current?.providerName ?: "Provider"} busy (HTTP $http) – retrying")
+                    val again = s.copy(sameRetries = s.sameRetries + 1, status = Status.LOADING)
+                    _session.value = again
+                    player.stop()
+                    stallJob?.cancel()
+                    stallJob = scope.launch {
+                        delay(1_500)
+                        if (_session.value === again) start(again, if (again.live) 0L else player.currentPosition)
+                    }
+                    return
+                }
+                failover(if (http != null) "HTTP $http" else error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' '))
             }
         })
     }
@@ -146,6 +165,7 @@ class PlayerController(context: Context) {
             return
         }
         _session.value = s
+        player.stop()
         if (com.bscott.glasstv.PreviewMode.enabled) {
             _session.value = s.copy(status = Status.PLAYING)
             return
@@ -183,8 +203,8 @@ class PlayerController(context: Context) {
         if (nextIndex < s.sources.size) {
             val from = s.sources[s.index].providerName
             val to = s.sources[nextIndex].providerName
-            _notices.tryEmit(if (from == to) "Stream problem ($reason) – trying another $to stream" else "$from failed – switched to $to")
-            start(s.copy(index = nextIndex, status = Status.LOADING), position)
+            _notices.tryEmit(if (from == to) "Stream unavailable ($reason) – trying another $to stream" else "$from unavailable ($reason) – switched to $to")
+            start(s.copy(index = nextIndex, status = Status.LOADING, sameRetries = 0), position)
         } else if (s.round < MAX_ROUNDS) {
             // Every provider failed: wait a moment and go round once more (brief outages recover).
             stallJob?.cancel()

@@ -267,7 +267,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
         val fav = ch.key in favourites
         OptionsDialog(
             title = "${ch.number}  ${ch.name}",
-            subtitle = ch.group,
+            subtitle = ch.group?.let { com.bscott.glasstv.data.ChannelMatcher.cleanLabel(it) },
             options = listOfNotNull(
                 MenuOption(if (fav) "Remove from favourites" else "Add to favourites", if (fav) Icons.Outlined.StarBorder else Icons.Filled.Star) {
                     repo.store.toggleFavourite(ch.key)
@@ -277,7 +277,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
                     if (ch.key == current?.key) currentKey = null
                 },
                 ch.group?.let { g ->
-                    MenuOption("Hide category “$g”", Icons.Outlined.VisibilityOff) {
+                    MenuOption("Hide category “${com.bscott.glasstv.data.ChannelMatcher.cleanLabel(g)}”", Icons.Outlined.VisibilityOff) {
                         repo.store.setGroupHidden(Hidden.LIVE, g, true)
                         if (group == g) group = ALL
                         if (ch.group == current?.group) currentKey = null
@@ -289,7 +289,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
     }
     groupOptions?.let { g ->
         OptionsDialog(
-            title = g,
+            title = com.bscott.glasstv.data.ChannelMatcher.cleanLabel(g),
             subtitle = "Hidden categories disappear for this profile. Bring them back in Settings → Hidden channels & categories.",
             options = listOf(MenuOption("Hide this category", Icons.Outlined.VisibilityOff) {
                 repo.store.setGroupHidden(Hidden.LIVE, g, true)
@@ -374,7 +374,7 @@ private fun ChannelListPanel(
                         modifier = Modifier.height(30.dp),
                     ) {
                         Box(Modifier.fillMaxHeight().padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                            T(g, size = 13.sp, weight = if (g == group) FontWeight.SemiBold else FontWeight.Medium, color = if (g == group) G.Text else G.TextDim)
+                            T(com.bscott.glasstv.data.ChannelMatcher.cleanLabel(g), size = 13.sp, weight = if (g == group) FontWeight.SemiBold else FontWeight.Medium, color = if (g == group) G.Text else G.TextDim)
                         }
                     }
                 }

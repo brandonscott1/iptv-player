@@ -162,7 +162,7 @@ fun HiddenScreen(nav: Navigator) {
                     items(names, key = { it }) { name ->
                         val isHidden = hidden.group(kind, name)
                         ToggleRow(
-                            label = name,
+                            label = com.bscott.glasstv.data.ChannelMatcher.cleanLabel(name),
                             detail = counts[kind]?.get(name)?.let { "$it" },
                             hidden = isHidden,
                         ) { store.setGroupHidden(kind, name, !isHidden) }

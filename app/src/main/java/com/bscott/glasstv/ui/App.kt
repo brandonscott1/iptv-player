@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -141,7 +142,8 @@ fun GlassTvApp() {
                     }
                 }
             }
-            NoticeHost(Modifier.align(Alignment.TopCenter).padding(top = G.SafeV))
+            // Top-right, under the clock: clear of the Live TV list and tab bar.
+            NoticeHost(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV + 34.dp, end = G.SafeH).widthIn(max = 460.dp))
         }
     }
 }
@@ -159,7 +161,7 @@ private fun NoticeHost(modifier: Modifier) {
     }
     AnimatedVisibility(visible = text != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         Box(Modifier.glass(corner = 20.dp, tint = G.GlassStrong).padding(horizontal = 18.dp, vertical = 9.dp)) {
-            T(text.orEmpty(), size = 13.sp)
+            T(text.orEmpty(), size = 13.sp, maxLines = 2)
         }
     }
 }

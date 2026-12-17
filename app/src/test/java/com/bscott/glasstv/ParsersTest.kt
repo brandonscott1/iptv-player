@@ -112,4 +112,12 @@ class ParsersTest {
         assertEquals("Slow Horses", TmdbClient.cleanTitle("Slow Horses S04 E02"))
         assertEquals("Sintel", TmdbClient.cleanTitle("Sintel"))
     }
+
+    @Test fun tidiesDecoratedNames() {
+        assertEquals("SKY PRIMAFILA 6", ChannelMatcher.displayName("4K: SKY PRIMAFILA 6 \u1D41\u1D34\u1D30 \u00B3\u2078\u2074\u2070\u1D3E"))
+        assertEquals("4K · RELAX", ChannelMatcher.cleanLabel("4K| RELAX \u1D41\u1D34\u1D30 \u00B3\u2078\u2074\u2070\u1D3E \u272A"))
+        assertEquals("4K", ChannelMatcher.cleanLabel("4K| \u1D41\u1D34\u1D30 \u00B3\u2078\u2074\u2070\u1D3E"))
+        assertEquals("BBC One", ChannelMatcher.displayName("UK: BBC One"))
+        assertEquals(ChannelMatcher.normalize("SKY PRIMAFILA 6"), ChannelMatcher.normalize("4K: SKY PRIMAFILA 6 \u1D41\u1D34\u1D30"))
+    }
 }

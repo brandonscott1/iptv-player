@@ -42,8 +42,31 @@ object ChannelMatcher {
 
     /** Removes provider prefixes like "UK: " so names look clean on screen. */
     fun displayName(name: String): String {
-        val cleaned = name.replace(Regex("""^\s*[A-Za-z]{2,4}\s*[:|]\s*"""), "").trim()
-        return cleaned.ifEmpty { name.trim() }
+        var s = cleanLabel(name)
+        // Drop provider prefixes such as "UK: ", "4K: ", "FHD | ".
+        repeat(2) { s = s.replace(Regex("""^\s*([A-Za-z]{2,4}|[0-9][kK]|[0-9]{3,4}[pP])\s*[:|]\s*"""), "") }
+        s = s.trim()
+        return s.ifEmpty { name.trim() }
+    }
+
+    /**
+     * Removes decorative characters providers put in names: superscript/small-cap
+     * tags (ᵁᴴᴰ ³⁸⁴⁰ᴾ), stars and other symbols. "4K| RELAX ᵁᴴᴰ ✪" → "4K · RELAX".
+     */
+    fun cleanLabel(raw: String): String {
+        val sb = StringBuilder()
+        for (ch in raw) {
+            val t = Character.getType(ch)
+            val decorative = t == Character.MODIFIER_LETTER.toInt() || t == Character.OTHER_SYMBOL.toInt() ||
+                t == Character.MODIFIER_SYMBOL.toInt() || ch in '\u00B2'..'\u00B3' || ch == '\u00B9' ||
+                ch in '\u2070'..'\u209F' || ch in '\u1D00'..'\u1DBF'
+            if (!decorative) sb.append(ch)
+        }
+        return sb.toString()
+            .replace(Regex("""\s*\|\s*"""), " · ")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '·', '-', ':', '|')
+            .ifEmpty { raw.trim() }
     }
 
     /**
