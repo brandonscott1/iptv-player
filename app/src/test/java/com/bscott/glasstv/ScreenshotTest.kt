@@ -57,7 +57,7 @@ import org.robolectric.annotation.GraphicsMode
  * Renders every main screen at 1920×1080 (960×540dp @2x, like the Fire TV)
  * with realistic fake data, into app/build/outputs/roborazzi/.
  */
-@OptIn(ExperimentalRoborazziApi::class)
+@OptIn(ExperimentalRoborazziApi::class, androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [33], qualifiers = "w960dp-h540dp-land-television-xhdpi")
