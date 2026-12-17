@@ -118,8 +118,21 @@ fun HomeScreen(nav: Navigator) {
         }
     }
 
-    val liveRow: List<Channel> = remember(cat.channels, favourites) {
-        cat.channels.filter { it.key in favourites }.ifEmpty { cat.channels.take(12) }
+    // Favourites first, then the last channel watched, then channels with something in the guide
+    // right now (so cards have programme info/artwork), then the rest — up to 16.
+    val liveRow: List<Channel> by produceState(emptyList<Channel>(), cat.channels, cat.epg, favourites) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val out = LinkedHashMap<String, Channel>()
+            cat.channels.forEach { if (it.key in favourites) out[it.key] = it }
+            repo.store.lastChannelKey?.let { k -> cat.channelByKey[k]?.let { out.putIfAbsent(it.key, it) } }
+            val t = System.currentTimeMillis()
+            for (ch in cat.channels) {
+                if (out.size >= 16) break
+                if (cat.epg[ch.key]?.any { it.start <= t && it.end > t } == true) out.putIfAbsent(ch.key, ch)
+            }
+            for (ch in cat.channels) { if (out.size >= 16) break; out.putIfAbsent(ch.key, ch) }
+            out.values.toList()
+        }
     }
 
     val listState = rememberLazyListState()
@@ -169,7 +182,7 @@ fun HomeScreen(nav: Navigator) {
                     ) { openProgress(nav, cat, w) }
                 }
             }
-            if (liveRow.isNotEmpty()) shelf("live", if (favourites.isEmpty()) "On Now" else "Your Channels · On Now") {
+            if (liveRow.isNotEmpty()) shelf("live", "On Now") {
                 items(liveRow, key = { it.key }) { ch -> LiveCard(cat, ch, now) { nav.go(Route.Live(ch.key, showList = false)) } }
             }
             top10.forEach { (title, list) ->
