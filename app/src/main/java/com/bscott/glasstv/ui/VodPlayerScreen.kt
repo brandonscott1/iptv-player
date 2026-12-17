@@ -65,6 +65,7 @@ import com.bscott.glasstv.data.WatchProgress
 import com.bscott.glasstv.player.PlayerController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.withStyle
 
 @Composable
 fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
