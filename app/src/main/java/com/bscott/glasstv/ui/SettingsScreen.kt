@@ -287,6 +287,17 @@ fun SettingsScreen(nav: Navigator) {
         Spacer(Modifier.height(16.dp))
         FieldRow("TMDB artwork", tmdbStatus) { tmdbEditing = true }
         Spacer(Modifier.height(8.dp))
+        val tmdbRows by repo.tmdbRows.collectAsState()
+        val rowsBusy by repo.tmdbRowsBusy.collectAsState()
+        FieldRow(
+            "TMDB rows",
+            when {
+                rowsBusy -> "Updating…"
+                tmdbRows.updatedAt == 0L -> if (repo.tmdbKey().isBlank()) "Needs the TMDB key" else "Not loaded yet · select to refresh"
+                else -> "${tmdbRows.films.size} film rows · ${tmdbRows.series.size} series rows · updated ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).format(java.util.Date(tmdbRows.updatedAt))} · select to refresh"
+            },
+        ) { repo.refreshTmdbRows(force = true) }
+        Spacer(Modifier.height(8.dp))
         FieldRow("App update", updateText) { runUpdate() }
 
         Spacer(Modifier.height(16.dp))

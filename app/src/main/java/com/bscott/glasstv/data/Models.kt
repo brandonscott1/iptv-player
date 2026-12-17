@@ -71,6 +71,8 @@ data class VodItem(
     val sources: List<StreamSource>,
     /** Wide artwork, when known (TMDB or provider detail). */
     val backdrop: String? = null,
+    /** TMDB id when the provider lists it (exact matching for rows and artwork). */
+    val tmdbId: Int? = null,
     val plot: String? = null,
 ) : java.io.Serializable
 
@@ -99,6 +101,8 @@ data class SeriesItem(
     val added: Long,
     /** Xtream series id (null for M3U-derived series). */
     val seriesId: String?,
+    /** TMDB id when the provider lists it. */
+    val tmdbId: Int? = null,
     /** Pre-parsed episodes for M3U-derived series. */
     val m3uEpisodes: List<Episode>? = null,
 ) : java.io.Serializable

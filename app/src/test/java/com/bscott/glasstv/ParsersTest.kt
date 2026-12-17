@@ -136,4 +136,23 @@ class ParsersTest {
         assertEquals(Languages.NONE, Languages.detect("4K| RELAX"))
         assertEquals(Languages.NONE, Languages.detect("Action"))
     }
+
+    @Test fun matchesTmdbListsToLibrary() {
+        fun vod(name: String, year: String?, tmdb: Int? = null) = com.bscott.glasstv.data.VodItem(
+            key = name + year, providerId = "p", name = name, poster = null, category = "EN | Movies", rating = null,
+            year = year, added = 0, streamId = null, sources = emptyList(), tmdbId = tmdb,
+        )
+        val cat = com.bscott.glasstv.data.Catalogue(movies = listOf(
+            vod("EN - The Batman", "2022"), vod("Dune", "1984"), vod("Dune: Part Two", "2024"),
+            vod("Amélie [4K]", null), vod("Some Film", "2020", tmdb = 99),
+        ))
+        val m = com.bscott.glasstv.data.LibraryMatcher(cat)
+        fun t(id: Int, title: String, year: String?, original: String = title) =
+            com.bscott.glasstv.data.TmdbListItem(id, false, title, original, year, null, null, null)
+        assertEquals("The Batman2022".let { "EN - $it" }, m.movie(t(1, "The Batman", "2022"))?.key)
+        assertEquals(null, m.movie(t(2, "Dune", "2021")))              // the 1984 film isn't the 2021 one
+        assertEquals("Dune: Part Two2024", m.movie(t(3, "Dune: Part Two", "2024"))?.key)
+        assertEquals("Amélie [4K]null", m.movie(t(4, "Amélie", "2001"))?.key) // no year in the library: title match
+        assertEquals("Some Film2020", m.movie(t(99, "Totally Different", "1999"))?.key) // provider's TMDB id wins
+    }
 }

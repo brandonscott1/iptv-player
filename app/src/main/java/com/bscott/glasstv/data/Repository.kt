@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -138,7 +140,7 @@ class Repository(private val context: Context) {
         val accounts: Map<String, AccountInfo>,
     ) : java.io.Serializable
 
-    private val snapshotFile = File(context.filesDir, "library-v1.bin")
+    private val snapshotFile = File(context.filesDir, "library-v2.bin").also { File(context.filesDir, "library-v1.bin").delete() }
 
     private fun providersSig(): String =
         store.providers.value.joinToString("|") { "${it.id}/${it.type}/${it.url}/${it.username}/${it.liveFormat}/${it.epgUrl}" }
@@ -160,9 +162,11 @@ class Repository(private val context: Context) {
                 )
                 _catalogue.value = c
                 enrichInBackground(c)
+                startTmdbRows()
                 val age = System.currentTimeMillis() - snap.savedAt
                 if (age > SNAPSHOT_REFRESH_MS) load(force = false)
             } else {
+                startTmdbRows()
                 load(force = false)
             }
         }
@@ -460,7 +464,109 @@ class Repository(private val context: Context) {
     fun resetTmdb() {
         tmdbMisses.clear()
         _tmdb.value = emptyMap()
+        artCache.clear(); artMisses.clear()
         enrichInBackground(_catalogue.value)
+        refreshTmdbRows(force = false)
+    }
+
+    // ------------------------------------------------------------ TMDB rows (trending, popular, genres)
+
+    private val _tmdbLists = MutableStateFlow(TmdbLists())
+    private val _tmdbRowsBusy = MutableStateFlow(false)
+    val tmdbRowsBusy: StateFlow<Boolean> = _tmdbRowsBusy
+    private var matcherFor: Pair<List<VodItem>, List<SeriesItem>>? = null
+    private var matcher: LibraryMatcher? = null
+
+    /** Rows matched against what this profile can see (hidden categories/languages respected). */
+    val tmdbRows: StateFlow<TmdbRows> = combine(_tmdbLists, visible) { lists, cat ->
+        if (lists.defs.isEmpty() || (cat.movies.isEmpty() && cat.series.isEmpty())) return@combine TmdbRows(updatedAt = lists.updatedAt)
+        val m = if (matcherFor?.first === cat.movies && matcherFor?.second === cat.series) matcher!!
+        else LibraryMatcher(cat).also { matcher = it; matcherFor = cat.movies to cat.series }
+        buildTmdbRows(lists, m)
+    }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, TmdbRows())
+
+    private var rowsJob: Job? = null
+
+    /** Shows the saved lists straight away, then keeps them fresh while the app runs. */
+    private fun startTmdbRows() {
+        if (rowsJob?.isActive == true) return
+        rowsJob = scope.launch {
+            loadTmdbLists(cachedOnly = true, force = false)
+            while (true) {
+                loadTmdbLists(cachedOnly = false, force = false)
+                kotlinx.coroutines.delay(60 * 60 * 1000L) // only lists past their refresh age are fetched again
+            }
+        }
+    }
+
+    /** Settings → Refresh now (or after the TMDB key changes). */
+    fun refreshTmdbRows(force: Boolean = true) {
+        rowsJob?.cancel()
+        rowsJob = scope.launch {
+            loadTmdbLists(cachedOnly = false, force = force)
+            while (true) {
+                kotlinx.coroutines.delay(60 * 60 * 1000L)
+                loadTmdbLists(cachedOnly = false, force = false)
+            }
+        }
+    }
+
+    private suspend fun loadTmdbLists(cachedOnly: Boolean, force: Boolean) {
+        val client = tmdbClient() ?: return
+        _tmdbRowsBusy.value = !cachedOnly
+        try {
+            fun age(def: Long) = when { cachedOnly -> Long.MAX_VALUE; force -> 0L; else -> def }
+            val defs = ArrayList(TmdbRowDefs.fixed())
+            for (tv in listOf(false, true)) {
+                runCatching { client.genres(tv) }.getOrNull()?.forEach { (id, name) -> TmdbRowDefs.genre(tv, id, name)?.let(defs::add) }
+            }
+            val items = HashMap<String, List<TmdbListItem>>()
+            for (def in defs) {
+                val list = runCatching { client.list(def, age(def.maxAgeMs)) }
+                    .onFailure { if (!cachedOnly) Log.w(TAG, "TMDB list ${def.id}", it) }.getOrNull()
+                    ?: _tmdbLists.value.items[def.id]
+                if (list != null) items[def.id] = list
+                if (!cachedOnly) kotlinx.coroutines.delay(30)
+            }
+            if (items.isNotEmpty()) _tmdbLists.value = TmdbLists(defs, items, System.currentTimeMillis())
+        } finally {
+            _tmdbRowsBusy.value = false
+        }
+    }
+
+    /** Screenshot tests only. */
+    fun setTmdbListsForPreview(lists: TmdbLists) { rowsJob?.cancel(); _tmdbLists.value = lists }
+
+    // ------------------------------------------------------------ TMDB-first artwork for any title
+
+    private val artCache = java.util.concurrent.ConcurrentHashMap<String, TmdbArt>()
+    private val artMisses = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val artPending = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<TmdbArt?>>()
+    private val artGate = kotlinx.coroutines.sync.Semaphore(4)
+
+    /** TMDB artwork already known for a title (no network), or null. */
+    fun knownArt(key: String): TmdbArt? =
+        artCache[key] ?: tmdbRows.value.art[key] ?: _tmdb.value[key]?.let { TmdbArt(it.poster, it.backdrop) }
+
+    fun artMissing(key: String): Boolean = key in artMisses || tmdbClient() == null
+
+    /** Looks up a title's TMDB artwork once (shared by every card showing it). */
+    suspend fun artFor(key: String, tv: Boolean, tmdbId: Int?, name: String, year: String?): TmdbArt? {
+        knownArt(key)?.let { return it }
+        if (key in artMisses) return null
+        val client = tmdbClient() ?: return null
+        val job = artPending.getOrPut(key) {
+            scope.async {
+                try {
+                    artGate.withPermit {
+                        val t = runCatching { client.art(tv, tmdbId, name, year) }.getOrNull()
+                        if (t == null) { artMisses.add(key); null }
+                        else TmdbArt(t.poster, t.backdrop).also { artCache[key] = it }
+                    }
+                } finally { artPending.remove(key) }
+            }
+        }
+        return job.await()
     }
 
     private fun remember(key: String, info: TmdbInfo?): TmdbInfo? {

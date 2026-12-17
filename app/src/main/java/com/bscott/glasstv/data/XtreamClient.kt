@@ -134,6 +134,7 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                         added = m["added"]?.toLongOrNull() ?: 0L,
                         streamId = id,
                         sources = listOf(source(movieUrl(id, m["container_extension"]))),
+                        tmdbId = (m["tmdb"] ?: m["tmdb_id"])?.trim()?.toIntOrNull()?.takeIf { it > 0 },
                     )
                 )
             }
@@ -164,6 +165,7 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                         category = m["category_id"]?.let { cats[it] },
                         added = m["last_modified"]?.toLongOrNull() ?: 0L,
                         seriesId = id,
+                        tmdbId = (m["tmdb"] ?: m["tmdb_id"])?.trim()?.toIntOrNull()?.takeIf { it > 0 },
                     )
                 )
             }

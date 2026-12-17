@@ -103,7 +103,7 @@ fun SearchScreen(nav: Navigator) {
             RailTitle("Films")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(films, key = { it.key }) { m ->
-                    ArtCard(m.poster, m.name, m.year ?: "", null, width = 96.dp, height = 144.dp) { nav.go(Route.Film(m.key)) }
+                    ArtCard(tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), m.name, m.year ?: "", null, width = 96.dp, height = 144.dp) { nav.go(Route.Film(m.key)) }
                 }
             }
         }
@@ -111,7 +111,7 @@ fun SearchScreen(nav: Navigator) {
             RailTitle("Series")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(series, key = { it.key }) { s ->
-                    ArtCard(s.cover, s.name, s.year ?: "", null, width = 96.dp, height = 144.dp) { nav.go(Route.SeriesInfo(s.key)) }
+                    ArtCard(tmdbPoster(s.key, true, s.tmdbId, s.name, s.year, s.cover), s.name, s.year ?: "", null, width = 96.dp, height = 144.dp) { nav.go(Route.SeriesInfo(s.key)) }
                 }
             }
         }

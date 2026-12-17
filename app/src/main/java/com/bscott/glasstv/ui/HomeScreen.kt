@@ -91,7 +91,16 @@ fun HomeScreen(nav: Navigator) {
 
     val tmdb by repo.tmdb.collectAsState()
     val continueList = remember(progress) { repo.store.continueWatching() }
-    val heroes: List<Hero> = remember(cat.series, cat.movies, continueList, tmdb) { buildHeroes(nav, cat, continueList, tmdb) }
+    val rows by repo.tmdbRows.collectAsState()
+    val heroes: List<Hero> = remember(cat.series, cat.movies, continueList, tmdb, rows) { buildHeroes(nav, cat, continueList, tmdb, rows) }
+    // Logos, plots and full-size backdrops for the trending titles shown in the hero.
+    LaunchedEffect(rows.updatedAt, cat.movies, cat.series) {
+        rows.row("s-trending")?.items?.take(3)?.forEach { cat.seriesByKey[it.key]?.let { s -> repo.tmdbForSeries(s) } }
+        rows.row("f-trending")?.items?.take(4)?.forEach { cat.movieByKey[it.key]?.let { m -> repo.tmdbForMovie(m) } }
+    }
+    val homeRows = remember(rows) {
+        listOf("f-trending", "s-trending", "f-popular", "s-popular", "f-cinema", "f-top").mapNotNull { rows.row(it) }
+    }
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
     val hero = heroes.getOrNull(heroIndex.coerceIn(0, (heroes.size - 1).coerceAtLeast(0)))
     LaunchedEffect(heroIndex, heroes.size) {
@@ -138,12 +147,22 @@ fun HomeScreen(nav: Navigator) {
             if (liveRow.isNotEmpty()) shelf("live", if (favourites.isEmpty()) "On Now" else "Your Channels · On Now") {
                 items(liveRow, key = { it.key }) { ch -> LiveCard(cat, ch, now) { nav.go(Route.Live(ch.key, showList = false)) } }
             }
-            if (cat.movies.isNotEmpty()) shelf("films", "Films") {
-                items(cat.movies.take(24), key = { it.key }) { m ->
-                    PosterTile(m.poster ?: tmdb[m.key]?.poster, m.name, m.year) { nav.go(Route.Film(m.key)) }
+            homeRows.forEach { row ->
+                shelf("tmdb-${row.id}", row.title) {
+                    items(row.items, key = { it.key }) { it ->
+                        WideCard(
+                            image = it.backdrop ?: it.poster, title = it.title,
+                            subtitle = listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "),
+                        ) { nav.go(if (it.tv) Route.SeriesInfo(it.key) else Route.Film(it.key)) }
+                    }
                 }
             }
-            if (cat.series.isNotEmpty()) shelf("series", "Series") {
+            if (homeRows.isEmpty() && cat.movies.isNotEmpty()) shelf("films", "Films") {
+                items(cat.movies.take(24), key = { it.key }) { m ->
+                    PosterTile(tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), m.name, m.year) { nav.go(Route.Film(m.key)) }
+                }
+            }
+            if (homeRows.isEmpty() && cat.series.isNotEmpty()) shelf("series", "Series") {
                 items(cat.series.take(24), key = { it.key }) { s ->
                     WideCard(
                         image = tmdb[s.key]?.backdrop ?: s.backdrop ?: s.cover, title = s.name,
@@ -156,13 +175,19 @@ fun HomeScreen(nav: Navigator) {
     }
 }
 
-private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<WatchProgress>, tmdb: Map<String, TmdbInfo>): List<Hero> {
+private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<WatchProgress>, tmdb: Map<String, TmdbInfo>, rows: com.bscott.glasstv.data.TmdbRows): List<Hero> {
+    // Trending titles you have come first; otherwise the library order.
+    val trendingSeries = rows.row("s-trending")?.items?.mapNotNull { cat.seriesByKey[it.key] }.orEmpty()
+    val trendingFilms = rows.row("f-trending")?.items?.mapNotNull { cat.movieByKey[it.key] }.orEmpty()
+    val seriesPool = (trendingSeries.asSequence() + cat.series.asSequence())
+    val filmPool = (trendingFilms.asSequence() + cat.movies.asSequence())
+    fun wide(key: String, provider: String?) = tmdb[key]?.backdrop ?: rows.art[key]?.backdrop ?: provider
     val out = ArrayList<Hero>()
     val used = HashSet<String>()
     fun seriesHero(s: SeriesItem, primary: String): Hero {
         val t = tmdb[s.key]
         return Hero(
-            s.key, s.name, t?.backdrop ?: s.backdrop ?: s.cover, t?.logo,
+            s.key, s.name, wide(s.key, s.backdrop) ?: s.cover, t?.logo,
             listOfNotNull(s.year ?: t?.year, (s.genre?.split(',')?.firstOrNull()?.trim() ?: t?.genres?.firstOrNull()), t?.seasons?.let { "$it season${if (it == 1) "" else "s"}" }, (s.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
             s.plot ?: t?.overview, primary,
             onPrimary = { nav.go(Route.SeriesInfo(s.key)) }, onInfo = { nav.go(Route.SeriesInfo(s.key)) },
@@ -174,14 +199,14 @@ private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<Watch
             out.add(seriesHero(s, "Resume S${w.season} E${w.episode}"))
         }
     }
-    cat.series.asSequence().filter { (tmdb[it.key]?.backdrop ?: it.backdrop) != null && it.key !in used }.take(3).forEach { s ->
+    seriesPool.filter { wide(it.key, it.backdrop) != null && it.key !in used && used.add(it.key) }.take(3).forEach { s ->
         out.add(seriesHero(s, "Watch now"))
     }
-    cat.movies.asSequence().filter { (tmdb[it.key]?.backdrop ?: it.backdrop) != null }.take((6 - out.size).coerceAtLeast(0)).forEach { m ->
+    filmPool.filter { wide(it.key, it.backdrop) != null && used.add(it.key) }.take((6 - out.size).coerceAtLeast(0)).forEach { m ->
         val t = tmdb[m.key]
         out.add(
             Hero(
-                m.key, m.name, t?.backdrop ?: m.backdrop, t?.logo,
+                m.key, m.name, wide(m.key, m.backdrop), t?.logo,
                 listOfNotNull("Film", m.year ?: t?.year, m.category ?: t?.genres?.firstOrNull(), t?.runtimeMins?.let { formatDuration(it * 60) }, (m.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
                 m.plot ?: t?.overview, "Play",
                 onPrimary = { nav.go(Route.Film(m.key)) }, onInfo = { nav.go(Route.Film(m.key)) },
@@ -288,10 +313,12 @@ fun WideCard(
     progress: Float? = null,
     right: String? = null,
     width: Dp = 208.dp,
+    focusRequester: FocusRequester? = null,
+    onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     Column(Modifier.width(width)) {
-        FocusCard(onClick = onClick, style = FocusStyle.Lift, corner = 12.dp, tint = G.Chip, modifier = Modifier.fillMaxWidth().height(width * 9f / 16f)) {
+        FocusCard(onClick = onClick, onFocus = onFocus, focusRequester = focusRequester, style = FocusStyle.Lift, corner = 12.dp, tint = G.Chip, modifier = Modifier.fillMaxWidth().height(width * 9f / 16f)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 T(title, size = 13.sp, color = G.TextFaint, maxLines = 2, modifier = Modifier.padding(10.dp))
             }

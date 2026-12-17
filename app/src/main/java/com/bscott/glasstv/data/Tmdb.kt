@@ -44,9 +44,54 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         return "$BASE$path?$q"
     }
 
-    private fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
-        val f = cache.fetch(url(path, params), "", CACHE_MS, headers = headers)
+    private fun get(path: String, params: Map<String, String> = emptyMap(), maxAgeMs: Long = CACHE_MS): JSONObject {
+        val f = cache.fetch(url(path, params), "", maxAgeMs, headers = headers)
         return JSONObject(f.readText())
+    }
+
+    /** One of TMDB's lists (trending, popular, a genre…), [pages] × 20 titles. */
+    fun list(def: TmdbRowDef, maxAgeMs: Long): List<TmdbListItem> {
+        val out = ArrayList<TmdbListItem>(def.pages * 20)
+        for (page in 1..def.pages) {
+            val res = get(def.path, def.params + ("page" to page.toString()), maxAgeMs).optJSONArray("results") ?: break
+            for (i in 0 until res.length()) res.optJSONObject(i)?.let { o -> listItem(o, def.tv)?.let(out::add) }
+            if (res.length() < 20) break
+        }
+        return out
+    }
+
+    /** TMDB's genre names for films or series (id → name). */
+    fun genres(tv: Boolean): List<Pair<Int, String>> {
+        val a = get(if (tv) "/genre/tv/list" else "/genre/movie/list", maxAgeMs = 30L * 24 * 60 * 60 * 1000).optJSONArray("genres") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o -> o.str("name")?.let { o.optInt("id") to it } }
+    }
+
+    /** Just the artwork for one title: a single request (by TMDB id when the provider gives one, else a search). */
+    fun art(tv: Boolean, tmdbId: Int?, name: String, year: String?): TmdbListItem? {
+        if (tmdbId != null && tmdbId > 0) {
+            runCatching { listItem(get(if (tv) "/tv/$tmdbId" else "/movie/$tmdbId"), tv) }.getOrNull()?.let { return it }
+        }
+        val title = cleanTitle(name)
+        if (title.isBlank()) return null
+        val params = mutableMapOf("query" to title, "include_adult" to "false")
+        if (!year.isNullOrBlank()) params[if (tv) "first_air_date_year" else "year"] = year
+        val results = get(if (tv) "/search/tv" else "/search/movie", params).optJSONArray("results") ?: return null
+        val id = pick(results, title, if (tv) "name" else "title", if (tv) "first_air_date" else "release_date", year) ?: return null
+        return (0 until results.length()).mapNotNull { results.optJSONObject(it) }.firstOrNull { it.optInt("id") == id }?.let { listItem(it, tv) }
+    }
+
+    private fun listItem(o: JSONObject, tv: Boolean): TmdbListItem? {
+        val id = o.optInt("id").takeIf { it > 0 } ?: return null
+        val title = o.str(if (tv) "name" else "title") ?: return null
+        val vote = o.optDouble("vote_average", 0.0)
+        return TmdbListItem(
+            id = id, tv = tv, title = title,
+            original = o.str(if (tv) "original_name" else "original_title") ?: title,
+            year = o.str(if (tv) "first_air_date" else "release_date")?.take(4),
+            poster = o.str("poster_path")?.let { IMG + "w342" + it },
+            backdrop = o.str("backdrop_path")?.let { IMG + "w780" + it },
+            rating = if (vote > 0) "%.1f".format(vote) else null,
+        )
     }
 
     /** Checks the key works. Returns an error message or null. */

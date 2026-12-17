@@ -128,7 +128,9 @@ class ScreenshotTest {
             )
         )
         store.saveProfile(store.active.value.copy(name = "Brandon"))
-        repo.setCatalogueForPreview(catalogue())
+        val c = catalogue()
+        repo.setCatalogueForPreview(c)
+        repo.setTmdbListsForPreview(previewLists(c))
         store.lastChannelKey = key("OPEN CINEMA")
         listOf("OPEN CINEMA", "ARENA 01", "LUMA ONE", "WILDFRAME", "NORTHLINE", "SOLSTICE").forEach { store.toggleFavourite(key(it)) }
         seedProgress()
@@ -210,12 +212,12 @@ class ScreenshotTest {
             SeriesItem(
                 "s:caminandes", "p2", "Caminandes", poster("caminandes", "ep0"), wide("caminandes", "lighthouse"),
                 "Koro the llama keeps finding new ways to get into trouble on the plains of Patagonia.",
-                "Animation, Comedy", "2016", "7.3", "Kids", 10, null, camEps,
+                "Animation, Comedy", "2016", "7.3", "Kids", 10, null, m3uEpisodes = camEps,
             ),
             SeriesItem(
                 "s:cosmoslaundromat", "p2", "Cosmos Laundromat", poster("cosmos", "whale"), wide("cosmos", "whale", 2),
                 "A weary sheep on a barren island is offered any life he wants, one cycle at a time.",
-                "Drama, Fantasy", "2015", "7.1", "Drama", 8, null, emptyList(),
+                "Drama, Fantasy", "2015", "7.1", "Drama", 8, null, m3uEpisodes = emptyList(),
             ),
         )
 
@@ -227,6 +229,28 @@ class ScreenshotTest {
             series = series,
             seriesCategories = series.mapNotNull { it.category }.distinct(),
             epg = epg,
+        )
+    }
+
+    /** Stand-in for TMDB's lists, using the fixture films' own artwork. */
+    private fun previewLists(c: Catalogue): com.bscott.glasstv.data.TmdbLists {
+        fun item(m: VodItem, i: Int) = com.bscott.glasstv.data.TmdbListItem(i + 1, false, m.name, m.name, m.year, m.poster, m.backdrop, m.rating)
+        val films = c.movies.mapIndexed { i, m -> item(m, i) }
+        val defs = listOf(
+            com.bscott.glasstv.data.TmdbRowDef("f-trending", "Trending films", false, "", emptyMap(), 0, 1),
+            com.bscott.glasstv.data.TmdbRowDef("f-popular", "Popular in the UK", false, "", emptyMap(), 0, 1),
+            com.bscott.glasstv.data.TmdbRowDef("f-g16", "Animation", false, "", emptyMap(), 0, 1),
+            com.bscott.glasstv.data.TmdbRowDef("f-top", "Top rated films", false, "", emptyMap(), 0, 1),
+        )
+        return com.bscott.glasstv.data.TmdbLists(
+            defs,
+            mapOf(
+                "f-trending" to films,
+                "f-popular" to films.reversed(),
+                "f-g16" to films.filterIndexed { i, _ -> i % 2 == 0 },
+                "f-top" to films.sortedByDescending { it.rating },
+            ),
+            System.currentTimeMillis(),
         )
     }
 
@@ -347,6 +371,11 @@ class ScreenshotTest {
         repo.store.unhideAll()
         repeat(50) { if (repo.visible.value.channels.none { it.group == "Sports" }) Thread.sleep(50) }
         org.junit.Assert.assertTrue(repo.visible.value.channels.any { it.group == "Sports" })
+    }
+
+    @Test fun s15_filmsAll() = shot("15-films-all") {
+        val n = nav(Route.Films)
+        FilmsScreen(n)
     }
 
     @Test fun s14_languages() = shot("14-languages") { com.bscott.glasstv.ui.LanguagesScreen(nav(Route.Languages)) }
