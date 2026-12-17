@@ -320,7 +320,7 @@ fun SettingsScreen(nav: Navigator) {
             cat.errors.forEach { T(it, size = 11.sp, color = Color(0xFFFFB4A8), maxLines = 2) }
             Spacer(Modifier.height(6.dp))
             T("Halo ${BuildConfig.VERSION_NAME}", size = 11.sp, color = G.TextFaint)
-            T("Film and series artwork and details from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Channel logos: tv-logos by Jasper Vos (github.com/tv-logo/tv-logos); logos are their owners' trademarks.", size = 10.sp, color = G.TextFaint, maxLines = 2)
+            T("Film and series artwork and details from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Channel logos: the tv-logos project (github.com/tv-logo/tv-logos); logos are their owners' trademarks.", size = 10.sp, color = G.TextFaint, maxLines = 2)
         }
     }
 
