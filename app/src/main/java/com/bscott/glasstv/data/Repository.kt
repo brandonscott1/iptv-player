@@ -533,6 +533,36 @@ class Repository(private val context: Context) {
     }
 
     /** The episode after [season]/[episode] in a series (next in the season, else first of the next). */
+    // ---------------------------------------------------------------- online subtitles
+
+    private val wyzie by lazy { WyzieClient(cache) }
+    val hasSubtitleKey: Boolean get() = store.wyzieKey.isNotBlank()
+
+    /** Two-letter code for the profile's subtitle language (English if none). */
+    fun subtitleLanguage(): String {
+        val c = store.preferredSubtitles?.lowercase()?.substringBefore('-')?.takeIf { it.isNotBlank() && it != "und" } ?: return "en"
+        if (c.length == 2) return c
+        return java.util.Locale.getISOLanguages().firstOrNull { runCatching { java.util.Locale(it).isO3Language }.getOrNull() == c } ?: "en"
+    }
+
+    /** Subtitles for a film ("movie") or an episode, best first. Throws with a readable message. */
+    suspend fun onlineSubtitles(kind: String, refKey: String, season: Int, episode: Int): List<OnlineSub> = withContext(Dispatchers.IO) {
+        val key = store.wyzieKey.ifBlank { throw java.io.IOException("Add a Wyzie Subs key in Settings") }
+        val tv = kind == "episode"
+        val cat = _catalogue.value
+        val tmdbId = if (tv) cat.seriesByKey[refKey]?.let { s -> s.tmdbId ?: _tmdb.value[s.key]?.id ?: runCatching { tmdbForSeries(s) }.getOrNull()?.id }
+        else cat.movieByKey[refKey]?.let { m -> m.tmdbId ?: _tmdb.value[m.key]?.id ?: runCatching { tmdbForMovie(m) }.getOrNull()?.id }
+        tmdbId ?: throw java.io.IOException("Couldn't identify this title on TMDB")
+        val id = tmdbClient()?.let { runCatching { it.imdbId(tv, tmdbId) }.getOrNull() } ?: tmdbId.toString()
+        val found = wyzie.search(key, id, if (tv) season else null, if (tv) episode else null, subtitleLanguage())
+        // Regular before SDH, then the most downloaded (usually the most common release timing).
+        found.sortedWith(compareBy<OnlineSub> { it.hearingImpaired }.thenByDescending { it.downloads })
+    }
+
+    suspend fun loadSubtitle(sub: OnlineSub): List<Cue> = withContext(Dispatchers.IO) {
+        try { wyzie.download(sub.url) } catch (e: java.io.IOException) { throw java.io.IOException("Couldn't download those subtitles") }
+    }
+
     // ---------------------------------------------------------------- search by actor
 
     data class PersonResults(val name: String, val films: List<VodItem>, val series: List<SeriesItem>)

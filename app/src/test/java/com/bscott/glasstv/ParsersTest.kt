@@ -222,4 +222,20 @@ class ParsersTest {
         assertEquals("99", x.liveParts("http://h.example/u/p/99")!!.streamId)
         assertEquals(null, x.liveParts("http://h.example/movie/u/p/99.mp4"))
     }
+
+    @Test
+    fun subtitleParsing() {
+        val p = com.bscott.glasstv.data.SubtitleParser
+        val srt = "\uFEFF1\r\n00:00:01,500 --> 00:00:03,000\r\n<i>Hello</i> there\r\n\r\n2\r\n00:00:04,000 --> 00:00:06,250\r\n{\\an8}Second\r\nline\r\n"
+        val cues = p.parse(srt)
+        assertEquals(2, cues.size)
+        assertEquals(1_500L, cues[0].startMs)
+        assertEquals("Hello there", cues[0].text)
+        assertEquals("Second\nline", cues[1].text)
+        assertEquals("Hello there", p.at(cues, 2_000)?.text)
+        assertEquals(null, p.at(cues, 3_500))
+        assertEquals("Second\nline", p.at(cues, 6_000)?.text)
+        val vtt = p.parse("WEBVTT\n\n00:01.000 --> 00:02.000\nShort")
+        assertEquals(1_000L, vtt[0].startMs)
+    }
 }

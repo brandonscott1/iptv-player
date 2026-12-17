@@ -60,7 +60,7 @@ object Diag {
     }
 
     fun redact(s: String): String {
-        var t = s.replace(Regex("(?i)(username|password)=[^&\\s]*"), "$1=•••")
+        var t = s.replace(Regex("(?i)\\b(username|password|key|api_key)=[^&\\s]*"), "$1=•••")
         t = t.replace(Regex("/(live|movie|series|timeshift)/[^/\\s]+/[^/\\s]+/"), "/$1/•••/•••/")
         runCatching { secrets() }.getOrDefault(emptyList()).filter { it.length >= 3 }.forEach { secret ->
             t = t.replace(secret, "•••").replace(java.net.URLEncoder.encode(secret, "UTF-8"), "•••")

@@ -165,6 +165,7 @@ fun SettingsScreen(nav: Navigator) {
         }
     }
     var tmdbEditing by remember { mutableStateOf(false) }
+    var wyzieEditing by remember { mutableStateOf(false) }
     var tmdbStatus by remember { mutableStateOf("Checking…") }
     var tmdbCheck by remember { mutableStateOf(0) }
     LaunchedEffect(tmdbCheck) {
@@ -288,6 +289,8 @@ fun SettingsScreen(nav: Navigator) {
         Spacer(Modifier.height(16.dp))
         FieldRow("TMDB artwork", tmdbStatus) { tmdbEditing = true }
         Spacer(Modifier.height(8.dp))
+        FieldRow("Online subtitles", if (repo.store.wyzieKey.isBlank()) "Not set up · add a Wyzie Subs key" else "Wyzie Subs key added") { wyzieEditing = true }
+        Spacer(Modifier.height(8.dp))
         val tmdbRows by repo.tmdbRows.collectAsState()
         val rowsBusy by repo.tmdbRowsBusy.collectAsState()
         FieldRow(
@@ -338,6 +341,16 @@ fun SettingsScreen(nav: Navigator) {
             T("Halo ${BuildConfig.VERSION_NAME}", size = 11.sp, color = G.TextFaint)
             T("Film and series artwork and details from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Channel logos: the tv-logos project (github.com/tv-logo/tv-logos); logos are their owners' trademarks.", size = 10.sp, color = G.TextFaint, maxLines = 2)
         }
+    }
+
+    if (wyzieEditing) {
+        TextInputDialog(
+            label = "Wyzie Subs API key (free from sub.wyzie.io/redeem)",
+            initial = repo.store.wyzieKey,
+            keyboardType = KeyboardType.Text,
+            onDone = { repo.store.wyzieKey = it; wyzieEditing = false },
+            onCancel = { wyzieEditing = false },
+        )
     }
 
     if (tmdbEditing) {

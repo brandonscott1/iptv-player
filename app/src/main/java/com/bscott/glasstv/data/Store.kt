@@ -105,6 +105,11 @@ class Store(private val context: Context) {
     }
 
     /** Optional TMDB key entered on the TV; overrides the one built into the APK. */
+    /** Wyzie Subs API key (online subtitles); kept on this device only. */
+    var wyzieKey: String
+        get() = global.getString("wyzieKey", "") ?: ""
+        set(v) { global.edit().putString("wyzieKey", v.trim()).apply() }
+
     var tmdbKey: String
         get() = global.getString("tmdbKey", "") ?: ""
         set(v) { global.edit().putString("tmdbKey", v.trim()).apply() }

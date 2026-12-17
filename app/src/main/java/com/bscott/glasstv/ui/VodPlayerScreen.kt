@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -63,6 +64,7 @@ import com.bscott.glasstv.GlassApp
 import com.bscott.glasstv.data.WatchProgress
 import com.bscott.glasstv.player.PlayerController
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
@@ -170,6 +172,61 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var iconsFocused by remember { mutableStateOf(false) }     // round icons above the bar
     var trackMenu by remember { mutableStateOf<Int?>(null) } // C.TRACK_TYPE_AUDIO / C.TRACK_TYPE_TEXT
 
+    // ---- Online subtitles (Wyzie Subs), drawn by the app over the video ----
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val canFindOnline = req.kind == "movie" || req.kind == "episode"
+    var cues by remember { mutableStateOf<List<com.bscott.glasstv.data.Cue>?>(null) }
+    var cueSource by remember { mutableStateOf<com.bscott.glasstv.data.OnlineSub?>(null) }
+    var subOffset by remember { mutableLongStateOf(0L) }
+    var onlineList by remember { mutableStateOf<List<com.bscott.glasstv.data.OnlineSub>?>(null) }
+    var timingOpen by remember { mutableStateOf(false) }
+    var cueText by remember { mutableStateOf<String?>(null) }
+    fun streamHasSubs() = exo.currentTracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { g.isTrackSupported(it) } }
+    fun useOnline(sub: com.bscott.glasstv.data.OnlineSub, quiet: Boolean = false) {
+        scope.launch {
+            runCatching { repo.loadSubtitle(sub) }
+                .onSuccess { list ->
+                    if (list.isEmpty()) { playback.notify("Those subtitles were empty – try another"); return@onSuccess }
+                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                    cues = list; cueSource = sub; subOffset = 0
+                    store.preferredSubtitles = repo.subtitleLanguage() // next time they load by themselves
+                    if (!quiet) playback.notify("Subtitles on · ${sub.source ?: "online"}")
+                }
+                .onFailure { playback.notify(it.message ?: "Couldn't load subtitles") }
+        }
+    }
+    fun searchOnline(auto: Boolean) {
+        if (!auto) playback.notify("Searching for subtitles…")
+        scope.launch {
+            runCatching { repo.onlineSubtitles(req.kind, req.refKey, req.season, req.episode) }
+                .onSuccess { list ->
+                    when {
+                        auto -> list.firstOrNull()?.let { useOnline(it, quiet = true) }
+                        list.isEmpty() -> playback.notify("No subtitles found for this title")
+                        else -> onlineList = list
+                    }
+                }
+                .onFailure { e ->
+                    if (!auto) playback.notify(e.message ?: "Couldn't search for subtitles")
+                    else com.bscott.glasstv.data.Diag.log("Subtitles", "${req.title}: ${e.message}")
+                }
+        }
+    }
+    // Subtitles switched on for this profile but the stream has none: fetch them automatically.
+    LaunchedEffect(Unit) {
+        if (!canFindOnline || store.preferredSubtitles == null || !repo.hasSubtitleKey) return@LaunchedEffect
+        var waited = 0
+        while (waited < 20_000 && exo.playbackState != Player.STATE_READY) { delay(250); waited += 250 }
+        if (!streamHasSubs()) searchOnline(auto = true)
+    }
+    LaunchedEffect(cues, subOffset) {
+        val c = cues ?: run { cueText = null; return@LaunchedEffect }
+        while (true) {
+            cueText = com.bscott.glasstv.data.SubtitleParser.at(c, exo.currentPosition - subOffset)?.text
+            delay(100)
+        }
+    }
+
     fun poke() { overlay = true; overlayTick++ }
     fun seekBy(ms: Long) {
         val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: Long.MAX_VALUE
@@ -184,8 +241,14 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     val iconsFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { requestFocusSafely(fr) }
     // Buttons keep the overlay up while you're on them.
-    LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, iconsFocused, trackMenu) {
-        if (overlay && playing && !buttonsFocused && !iconsFocused && trackMenu == null) { delay(4_500); overlay = false }
+    LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, iconsFocused, trackMenu, onlineList, timingOpen) {
+        if (overlay && playing && !buttonsFocused && !iconsFocused && trackMenu == null && onlineList == null && !timingOpen) { delay(4_500); overlay = false }
+    }
+    // Back on the subtitles button once the timing menu closes.
+    var timingSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(timingOpen) {
+        if (timingOpen) timingSeen = true
+        else if (timingSeen) { withFrameNanos { }; requestFocusSafely(iconsFr) }
     }
     val title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(req.title)
     // "Skip intro"/"Skip recap" while inside one (until 1.5s before its end).
@@ -260,6 +323,19 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                 session?.lastError?.let { T(it, size = 12.sp, color = Color(0xFFFFB4A8), maxLines = 2, modifier = Modifier.widthIn(max = 520.dp)) }
             }
             else -> Unit
+        }
+
+        // Online subtitles, Apple-style: white with a soft shadow, lifted above the controls.
+        cueText?.let { line ->
+            androidx.compose.material3.Text(
+                text = line,
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 2f), blurRadius = 8f)),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 120.dp, end = 120.dp, bottom = if (overlay) 210.dp else 54.dp),
+            )
         }
 
         // Skip intro / recap: bottom-right, already "selected" — OK skips.
@@ -356,12 +432,47 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
 
     trackMenu?.let { type ->
         val back = if (type == C.TRACK_TYPE_TEXT || type == C.TRACK_TYPE_AUDIO) iconsFr else buttonsFr
-        val options = trackOptions(exo, type, store)
+        val base = trackOptions(exo, type, store)
+        val options: List<Pair<String, () -> Unit>> = if (type != C.TRACK_TYPE_TEXT) base else buildList {
+            // Choosing Off or one of the stream's own tracks turns online subtitles off.
+            base.forEach { (label, apply) -> add(label to { apply(); cues = null; cueSource = null }) }
+            cueSource?.let { s ->
+                add("Online · ${s.label}  ✓" to {})
+                add("Subtitle timing (${offsetLabel(subOffset)})" to { timingOpen = true })
+            }
+            if (canFindOnline) add(
+                (if (repo.hasSubtitleKey) "Find subtitles online…" else "Find subtitles online (needs a key)") to {
+                    if (repo.hasSubtitleKey) searchOnline(auto = false)
+                    else playback.notify("Add a Wyzie Subs key in Settings → Online subtitles")
+                }
+            )
+        }
         OptionsDialog(
             title = if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitles",
-            subtitle = if (options.size <= (if (type == C.TRACK_TYPE_TEXT) 1 else 0)) "This title doesn't offer any others." else null,
+            subtitle = if (base.size <= (if (type == C.TRACK_TYPE_TEXT) 1 else 0)) (if (type == C.TRACK_TYPE_TEXT) "This title has no subtitles of its own." else "This title doesn't offer any others.") else null,
             options = options.map { (label, apply) -> MenuOption(label, null) { apply(); trackMenu = null; poke() } },
             onDismiss = { trackMenu = null; requestFocusSafely(back) },
+        )
+    }
+
+    onlineList?.let { list ->
+        OptionsDialog(
+            title = "Subtitles online",
+            subtitle = "${list.size} found · best match first",
+            options = list.take(6).map { sub -> MenuOption(sub.label, null) { useOnline(sub); poke() } },
+            onDismiss = { onlineList = null; requestFocusSafely(iconsFr) },
+        )
+    }
+    if (timingOpen) {
+        OptionsDialog(
+            title = "Subtitle timing: ${offsetLabel(subOffset)}",
+            subtitle = "Lines appearing too early? Choose Later.",
+            options = listOf(
+                MenuOption("Earlier (−0.5s)") { subOffset -= 500; timingOpen = true },
+                MenuOption("Later (+0.5s)") { subOffset += 500; timingOpen = true },
+                MenuOption("Reset") { subOffset = 0; timingOpen = true },
+            ),
+            onDismiss = { timingOpen = false },
         )
     }
 }
@@ -432,6 +543,12 @@ private fun trackOptions(exo: androidx.media3.exoplayer.ExoPlayer, type: Int, st
         }
     }
     return out
+}
+
+private fun offsetLabel(ms: Long): String = when {
+    ms == 0L -> "in sync"
+    ms > 0 -> "+%.1fs later".format(ms / 1000.0)
+    else -> "%.1fs earlier".format(-ms / 1000.0)
 }
 
 private fun clockTime(ms: Long): String {

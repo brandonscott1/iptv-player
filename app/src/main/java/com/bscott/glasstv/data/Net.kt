@@ -80,7 +80,7 @@ class DiskCache(private val dir: File) {
 
         /** Hides credentials in URLs before they appear in error messages. */
         fun redact(url: String): String = url
-            .replace(Regex("""(username|password|api_key)=[^&]*"""), "$1=***")
+            .replace(Regex("""(username|password|api_key|key)=[^&]*"""), "$1=***")
             .replace(Regex("""(/(live|movie|series)/)[^/]+/[^/]+/"""), "$1***/***/")
 
         /** Opens a file, transparently un-gzipping .gz content. */
