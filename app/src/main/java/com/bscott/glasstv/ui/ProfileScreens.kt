@@ -1,5 +1,7 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -218,16 +220,25 @@ private fun ProfileTile(
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         var focused by remember { mutableStateOf(false) }
-        FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 60.dp, style = FocusStyle.Lift, tint = Color.Transparent, focusedScale = 1.16f, onFocusChange = { focused = it }) {
-            Box {
-                art()
-                if (focused) Box(Modifier.matchParentSize().border(3.dp, Color.White, CircleShape))
-                if (badge != null) {
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).padding(6.dp).size(24.dp).clip(CircleShape).background(Color(0xB30B0D12)),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(badge, contentDescription = null, tint = tvTint(), modifier = Modifier.size(14.dp)) }
+        // The whole tile (avatar + badge) grows on focus; the badge sits outside the avatar's
+        // round clip so it overlaps the edge instead of being cut off.
+        val scale by androidx.compose.animation.core.animateFloatAsState(
+            if (focused) 1.14f else 1f,
+            androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 420f), label = "tile",
+        )
+        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
+            FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 60.dp, style = FocusStyle.Lift, tint = Color.Transparent, focusedScale = 1f, onFocusChange = { focused = it }) {
+                Box {
+                    art()
+                    if (focused) Box(Modifier.matchParentSize().border(3.dp, Color.White, CircleShape))
                 }
+            }
+            if (badge != null) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp).size(28.dp)
+                        .clip(CircleShape).background(Color(0xFF1B2230)).border(2.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(badge, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp)) }
             }
         }
         Spacer(Modifier.height(12.dp))
