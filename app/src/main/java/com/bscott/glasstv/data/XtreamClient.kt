@@ -134,7 +134,7 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                     ?: Regex("""\((\d{4})\)""").find(rawName)?.groupValues?.get(1)
                 out.add(
                     VodItem(
-                        key = ChannelMatcher.vodKey(rawName, year),
+                        key = ChannelMatcher.vodKey(ChannelMatcher.cleanVodTitle(rawName), year),
                         providerId = cfg.id,
                         name = ChannelMatcher.cleanVodTitle(rawName.replace(Regex("""\s*\(\d{4}\)\s*$"""), "")).ifEmpty { "Film $id" },
                         poster = m["stream_icon"]?.takeIf { it.startsWith("http") },
@@ -143,7 +143,12 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                         year = year,
                         added = m["added"]?.toLongOrNull() ?: 0L,
                         streamId = id,
-                        sources = listOf(source(movieUrl(id, m["container_extension"]))),
+                        sources = listOf(
+                            source(movieUrl(id, m["container_extension"])).copy(
+                                label = versionLabel(rawName, m["category_id"]?.let { cats[it] }),
+                                category = m["category_id"]?.let { cats[it] },
+                            )
+                        ),
                         tmdbId = (m["tmdb"] ?: m["tmdb_id"])?.trim()?.toIntOrNull()?.takeIf { it > 0 },
                     )
                 )
@@ -163,7 +168,7 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                 val year = (m["releaseDate"] ?: m["release_date"] ?: m["year"])?.take(4)?.takeIf { it.all(Char::isDigit) && it.length == 4 }
                 out.add(
                     SeriesItem(
-                        key = "s:" + ChannelMatcher.normalize(name.replace(Regex("""\(\d{4}\)"""), "")),
+                        key = "s:" + ChannelMatcher.normalize(ChannelMatcher.cleanVodTitle(name).replace(Regex("""\(\d{4}\)"""), "")),
                         providerId = cfg.id,
                         name = ChannelMatcher.cleanVodTitle(name.replace(Regex("""\s*\(\d{4}\)\s*$"""), "")),
                         cover = m["cover"]?.takeIf { it.startsWith("http") },
@@ -176,6 +181,7 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                         added = m["last_modified"]?.toLongOrNull() ?: 0L,
                         seriesId = id,
                         tmdbId = (m["tmdb"] ?: m["tmdb_id"])?.trim()?.toIntOrNull()?.takeIf { it > 0 },
+                        versions = listOf(SeriesVersion(cfg.id, id, m["category_id"]?.let { cats[it] }, versionLabel(name, m["category_id"]?.let { cats[it] }))),
                     )
                 )
             }

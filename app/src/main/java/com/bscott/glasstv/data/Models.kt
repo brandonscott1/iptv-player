@@ -22,6 +22,10 @@ data class StreamSource(
     val providerName: String,
     val url: String,
     val userAgent: String,
+    /** For films with several versions: "4K · Netflix Films" etc. (shown in the version picker). */
+    val label: String? = null,
+    /** Provider category this copy sits in (language filtering works per copy). */
+    val category: String? = null,
 ) : java.io.Serializable
 
 /** A live channel exactly as one provider lists it. */
@@ -105,6 +109,8 @@ data class SeriesItem(
     val tmdbId: Int? = null,
     /** Pre-parsed episodes for M3U-derived series. */
     val m3uEpisodes: List<Episode>? = null,
+    /** Every copy of this series the provider(s) list (merged duplicates); empty for a single copy. */
+    val versions: List<SeriesVersion> = emptyList(),
 ) : java.io.Serializable
 
 data class MovieDetail(
@@ -165,3 +171,16 @@ data class WatchProgress(
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val watched: Boolean get() = fraction >= 0.92f
 }
+
+/** One provider copy of a series (its own episodes come from [seriesId]). */
+data class SeriesVersion(
+    val providerId: String,
+    val seriesId: String,
+    val category: String?,
+    val label: String,
+) : java.io.Serializable
+
+/** Short label for one copy of a title: its quality and the provider's category ("4K · Netflix Films"). */
+fun versionLabel(rawName: String, category: String?): String =
+    listOfNotNull(ChannelMatcher.quality(rawName), category?.let { ChannelMatcher.cleanLabel(it) }?.takeIf { it.isNotBlank() })
+        .joinToString(" · ").ifBlank { "Standard" }

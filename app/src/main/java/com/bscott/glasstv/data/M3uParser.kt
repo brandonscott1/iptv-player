@@ -86,7 +86,7 @@ object M3uParser {
                             val year = ym?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
                             movies.add(
                                 VodItem(
-                                    key = ChannelMatcher.vodKey(title, year),
+                                    key = ChannelMatcher.vodKey(ChannelMatcher.cleanVodTitle(title), year),
                                     providerId = cfg.id,
                                     name = ChannelMatcher.cleanVodTitle(title.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()),
                                     poster = logo,
@@ -95,7 +95,7 @@ object M3uParser {
                                     year = year,
                                     added = 0L,
                                     streamId = null,
-                                    sources = listOf(src),
+                                    sources = listOf(src.copy(label = versionLabel(title, group), category = group)),
                                 )
                             )
                         }

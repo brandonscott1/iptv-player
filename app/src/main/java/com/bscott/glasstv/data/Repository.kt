@@ -44,8 +44,26 @@ data class Catalogue(
     // Lookups the screens need, built once in the background (see [warm]) so opening
     // a category or typing a search never walks 100k+ items on the UI thread.
     val channelsByGroup: Map<String?, List<Channel>> by lazy { IndexCache.get(channels, "byGroup") { channels.groupBy { it.group } } }
-    val moviesByCategory: Map<String?, List<VodItem>> by lazy { IndexCache.get(movies, "byGroup") { movies.groupBy { it.category } } }
-    val seriesByCategory: Map<String?, List<SeriesItem>> by lazy { IndexCache.get(series, "byGroup") { series.groupBy { it.category } } }
+    val moviesByCategory: Map<String?, List<VodItem>> by lazy {
+        IndexCache.get(movies, "byGroup") {
+            val map = LinkedHashMap<String?, MutableList<VodItem>>()
+            for (m in movies) {
+                if (m.sources.size <= 1) map.getOrPut(m.category) { ArrayList() }.add(m)
+                else m.sources.mapTo(LinkedHashSet()) { it.category ?: m.category }.forEach { map.getOrPut(it) { ArrayList() }.add(m) }
+            }
+            map
+        }
+    }
+    val seriesByCategory: Map<String?, List<SeriesItem>> by lazy {
+        IndexCache.get(series, "byGroup") {
+            val map = LinkedHashMap<String?, MutableList<SeriesItem>>()
+            for (s in series) {
+                if (s.versions.size <= 1) map.getOrPut(s.category) { ArrayList() }.add(s)
+                else s.versions.mapTo(LinkedHashSet()) { it.category }.forEach { map.getOrPut(it) { ArrayList() }.add(s) }
+            }
+            map
+        }
+    }
     val channelNames: Array<String> by lazy { IndexCache.get(channels, "names") { Array(channels.size) { channels[it].name.lowercase() } } }
     val movieNames: Array<String> by lazy { IndexCache.get(movies, "names") { Array(movies.size) { movies[it].name.lowercase() } } }
     val seriesNames: Array<String> by lazy { IndexCache.get(series, "names") { Array(series.size) { series[it].name.lowercase() } } }
@@ -104,8 +122,26 @@ class Repository(private val context: Context) {
         fun langHidden(cat: String?): Boolean =
             h.langs.isNotEmpty() && langOf.getOrPut(cat) { h.langHidden(Languages.detect(cat)) }
         val channels = c.channels.filter { it.key !in h.channels && !h.group(Hidden.LIVE, it.group) && !langHidden(it.group) }
-        val movies = c.movies.filter { !h.group(Hidden.FILMS, it.category) && !langHidden(it.category) }
-        val series = c.series.filter { !h.group(Hidden.SERIES, it.category) && !langHidden(it.category) }
+        // Per copy: a film stays if any version is in a shown category (only those versions kept).
+        fun filmCatShown(cat: String?) = !h.group(Hidden.FILMS, cat) && !langHidden(cat)
+        fun seriesCatShown(cat: String?) = !h.group(Hidden.SERIES, cat) && !langHidden(cat)
+        val movies = c.movies.mapNotNull { m ->
+            val shown = m.sources.filter { filmCatShown(it.category ?: m.category) }
+            when {
+                shown.isEmpty() -> null
+                shown.size == m.sources.size -> m
+                else -> m.copy(sources = shown, category = shown.first().category ?: m.category)
+            }
+        }
+        val series = c.series.mapNotNull { s ->
+            if (s.versions.isEmpty()) return@mapNotNull s.takeIf { seriesCatShown(it.category) }
+            val shown = s.versions.filter { seriesCatShown(it.category) }
+            when {
+                shown.isEmpty() -> null
+                shown.size == s.versions.size -> s
+                else -> shown.first().let { v -> s.copy(versions = shown, providerId = v.providerId, seriesId = v.seriesId, category = v.category) }
+            }
+        }
         val result = c.copy(
             channels = channels,
             channelGroups = c.channelGroups.filter { !h.group(Hidden.LIVE, it) && !langHidden(it) },
@@ -258,7 +294,7 @@ class Repository(private val context: Context) {
         val channels = withCleanLogos(ChannelMatcher.merge(liveByProvider))
         val groups = channels.mapNotNull { it.group }.distinct()
         val movies = mergeMovies(allMovies)
-        val series = allSeries.distinctBy { it.key }
+        val series = mergeSeries(allSeries)
 
         val old = _catalogue.value
         _catalogue.value = Catalogue(
@@ -280,18 +316,63 @@ class Repository(private val context: Context) {
     }
 
     /** Same film on several providers → one item, sources in provider priority order. */
+    /**
+     * One entry per film: copies with the same cleaned title + year (or the same TMDB id) become
+     * versions of it. Versions are ordered English/untagged first, then best quality first, so
+     * Play picks the best one and the player fails over through the rest.
+     */
     private fun mergeMovies(all: List<VodItem>): List<VodItem> {
         val map = LinkedHashMap<String, VodItem>()
+        val byTmdb = HashMap<Int, String>()
         for (m in all) {
-            val existing = map[m.key]
-            map[m.key] = if (existing == null) m else existing.copy(
+            val key = m.tmdbId?.let { byTmdb[it] } ?: m.key
+            val existing = map[key]
+            map[key] = if (existing == null) m else existing.copy(
                 sources = existing.sources + m.sources,
                 poster = existing.poster ?: m.poster,
                 rating = existing.rating ?: m.rating,
+                tmdbId = existing.tmdbId ?: m.tmdbId,
+                added = maxOf(existing.added, m.added),
             )
+            m.tmdbId?.let { byTmdb.putIfAbsent(it, key) }
         }
-        return map.values.sortedByDescending { it.added }
+        return map.values.map { m -> if (m.sources.size > 1) m.copy(sources = m.sources.sortedWith(versionOrder)) else m }
+            .sortedByDescending { it.added }
     }
+
+    /** Same for series: copies become [SeriesItem.versions]; the first (best) one is shown. */
+    private fun mergeSeries(all: List<SeriesItem>): List<SeriesItem> {
+        val map = LinkedHashMap<String, SeriesItem>()
+        val byTmdb = HashMap<Int, String>()
+        for (s in all) {
+            val key = s.tmdbId?.let { byTmdb[it] } ?: s.key
+            val existing = map[key]
+            map[key] = if (existing == null) s else existing.copy(
+                versions = existing.versions + s.versions,
+                cover = existing.cover ?: s.cover, backdrop = existing.backdrop ?: s.backdrop,
+                plot = existing.plot ?: s.plot, genre = existing.genre ?: s.genre, year = existing.year ?: s.year,
+                rating = existing.rating ?: s.rating, tmdbId = existing.tmdbId ?: s.tmdbId,
+                added = maxOf(existing.added, s.added),
+            )
+            s.tmdbId?.let { byTmdb.putIfAbsent(it, key) }
+        }
+        return map.values.map { s ->
+            if (s.versions.size <= 1) s else {
+                val v = s.versions.sortedWith(compareBy({ langRank(it.category) }, { -qualityRank(it.label) }))
+                s.copy(versions = v, providerId = v.first().providerId, seriesId = v.first().seriesId, category = v.first().category)
+            }
+        }.sortedByDescending { it.added }
+    }
+
+    private fun langRank(category: String?): Int {
+        val l = Languages.detect(category)
+        return if (l in Languages.ENGLISH) 0 else if (l == Languages.NONE) 1 else 2
+    }
+    private fun qualityRank(label: String?): Int {
+        val l = label.orEmpty().lowercase()
+        return when { "4k" in l || "uhd" in l -> 3; "fhd" in l || "1080" in l -> 2; "hd" in l -> 1; else -> 0 }
+    }
+    private val versionOrder = compareBy<StreamSource>({ langRank(it.category) }, { -qualityRank(it.label) })
 
     private suspend fun loadEpg(providers: List<ProviderConfig>, channels: List<Channel>, force: Boolean) {
         val now = System.currentTimeMillis()
@@ -429,9 +510,19 @@ class Repository(private val context: Context) {
         introDb.episode(imdb, season, episode)
     }
 
+    /** Series copy chosen on the series page (series key → provider series id), for this session. */
+    val seriesVersionChoice = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The series as the chosen version (its own provider and episode list). */
+    fun seriesAsChosen(item: SeriesItem): SeriesItem {
+        val id = seriesVersionChoice[item.key] ?: return item
+        val v = item.versions.firstOrNull { it.seriesId == id } ?: return item
+        return item.copy(providerId = v.providerId, seriesId = v.seriesId, category = v.category)
+    }
+
     /** The episode after [season]/[episode] in a series (next in the season, else first of the next). */
     suspend fun nextEpisode(series: SeriesItem, season: Int, episode: Int): Episode? {
-        val seasons = runCatching { seriesDetail(series) }.getOrNull()?.seasons ?: return null
+        val seasons = runCatching { seriesDetail(seriesAsChosen(series)) }.getOrNull()?.seasons ?: return null
         val ordered = seasons.toSortedMap().values.flatMap { eps -> eps.sortedBy { it.episode } }
         val i = ordered.indexOfFirst { it.season == season && it.episode == episode }
         return if (i >= 0) ordered.getOrNull(i + 1) else null

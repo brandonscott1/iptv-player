@@ -27,7 +27,7 @@ class Snapshot(
  */
 object SnapshotCodec {
     private const val MAGIC = 0x48414C4F // "HALO"
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun write(out: DataOutputStream, s: Snapshot) {
         val w = Writer(out)
@@ -50,6 +50,7 @@ object SnapshotCodec {
             w.str(x.key); w.str(x.providerId); w.str(x.name); w.str(x.cover); w.str(x.backdrop); w.str(x.plot)
             w.str(x.genre); w.str(x.year); w.str(x.rating); w.str(x.category); out.writeLong(x.added); w.str(x.seriesId)
             w.int(x.tmdbId ?: -1)
+            w.list(x.versions) { v -> w.str(v.providerId); w.str(v.seriesId); w.str(v.category); w.str(v.label) }
             val eps = x.m3uEpisodes
             out.writeBoolean(eps != null)
             if (eps != null) w.list(eps) { e ->
@@ -93,13 +94,14 @@ object SnapshotCodec {
             val key = r.str()!!; val providerId = r.str()!!; val name = r.str()!!; val cover = r.str(); val backdrop = r.str()
             val plot = r.str(); val genre = r.str(); val year = r.str(); val rating = r.str(); val category = r.str()
             val added = input.readLong(); val seriesId = r.str(); val tmdbId = r.int().takeIf { it >= 0 }
+            val versions = r.list { SeriesVersion(r.str()!!, r.str()!!, r.str(), r.str()!!) }
             val eps = if (input.readBoolean()) r.list {
                 Episode(
                     key = r.str()!!, season = r.int(), episode = r.int(), title = r.str()!!, durationSecs = r.int().takeIf { it >= 0 },
                     image = r.str(), plot = r.str(), source = r.source(),
                 )
             } else null
-            SeriesItem(key, providerId, name, cover, backdrop, plot, genre, year, rating, category, added, seriesId, tmdbId, eps)
+            SeriesItem(key, providerId, name, cover, backdrop, plot, genre, year, rating, category, added, seriesId, tmdbId, eps, versions)
         }
         val seriesCategories = r.list { r.str()!! }
         val epg = HashMap<String, List<Programme>>()
@@ -138,7 +140,7 @@ object SnapshotCodec {
             val bytes = s.toByteArray(Charsets.UTF_8)
             int(bytes.size); out.write(bytes)
         }
-        fun source(s: StreamSource) { str(s.providerId); str(s.providerName); str(s.url); str(s.userAgent) }
+        fun source(s: StreamSource) { str(s.providerId); str(s.providerName); str(s.url); str(s.userAgent); str(s.label); str(s.category) }
         inline fun <T> list(items: List<T>, each: (T) -> Unit) { int(items.size); items.forEach(each) }
     }
 
@@ -164,7 +166,7 @@ object SnapshotCodec {
             input.readFully(buf, 0, len)
             return String(buf, 0, len, Charsets.UTF_8).also { pool.add(it) }
         }
-        fun source(): StreamSource = StreamSource(str()!!, str()!!, str()!!, str()!!)
+        fun source(): StreamSource = StreamSource(str()!!, str()!!, str()!!, str()!!, str(), str())
         inline fun <T> list(each: () -> T): List<T> { val n = int(); return ArrayList<T>(n).apply { repeat(n) { add(each()) } } }
     }
 }

@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
@@ -252,7 +253,7 @@ fun FilmsScreen(nav: Navigator) {
     val cat by GlassApp.repo.visible.collectAsState()
     val data by produceState<PosterData?>(null, cat.movies) {
         value = withContext(Dispatchers.Default) {
-            PosterData.of(cat.movies.map { PosterEntry(it.key, it.name, it.poster, listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null }, it.category, false, it.tmdbId, it.year) })
+            run { val all = cat.movies.map { PosterEntry(it.key, it.name, it.poster, listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null }, it.category, false, it.tmdbId, it.year) }; val byKey = all.associateBy { it.key }; PosterData(all, cat.moviesByCategory.mapValues { (_, l) -> l.mapNotNull { byKey[it.key] } }) }
         }
     }
     val rows by GlassApp.repo.tmdbRows.collectAsState()
@@ -265,7 +266,7 @@ fun SeriesListScreen(nav: Navigator) {
     val cat by GlassApp.repo.visible.collectAsState()
     val data by produceState<PosterData?>(null, cat.series) {
         value = withContext(Dispatchers.Default) {
-            PosterData.of(cat.series.map { PosterEntry(it.key, it.name, it.cover, listOfNotNull(it.year, it.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null }, it.category, true, it.tmdbId, it.year) })
+            run { val all = cat.series.map { PosterEntry(it.key, it.name, it.cover, listOfNotNull(it.year, it.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null }, it.category, true, it.tmdbId, it.year) }; val byKey = all.associateBy { it.key }; PosterData(all, cat.seriesByCategory.mapValues { (_, l) -> l.mapNotNull { byKey[it.key] } }) }
         }
     }
     val rows by GlassApp.repo.tmdbRows.collectAsState()
@@ -317,13 +318,16 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     val playFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(playFr) }
 
+    var versionsOpen by remember { mutableStateOf(false) }
+    var firstSource by remember { mutableStateOf<com.bscott.glasstv.data.StreamSource?>(null) }
     fun play(fromStart: Boolean) {
+        val sources = firstSource?.let { f -> listOf(f) + item.sources.filter { it != f } } ?: item.sources
         nav.go(
             Route.Play(
                 PlayRequest(
                     progressKey = "m:${item.key}", kind = "movie", title = item.name,
                     subtitle = listOfNotNull(item.year, detail?.genre?.split(',')?.firstOrNull()?.trim()).joinToString(" · "),
-                    image = repo.tmdb.value[item.key]?.backdrop ?: detail?.backdrop ?: item.backdrop ?: item.poster, sources = item.sources, refKey = item.key,
+                    image = repo.tmdb.value[item.key]?.backdrop ?: detail?.backdrop ?: item.backdrop ?: item.poster, sources = sources, refKey = item.key,
                     startMs = if (fromStart || progress == null || progress.watched) 0 else progress.positionMs,
                 )
             )
@@ -406,6 +410,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                             )
                             if (resumable) PillButton("Start over", Icons.Filled.Replay, { play(true) })
                             MyListButton(com.bscott.glasstv.data.myListFilm(item.key), pill = true)
+                            if (item.sources.size > 1) PillButton("Versions (${item.sources.size})", Icons.Filled.Layers, { versionsOpen = true })
                             if (resumable) {
                                 Spacer(Modifier.width(6.dp))
                                 ProgressLine(progress!!.fraction, Modifier.width(110.dp), height = 4.dp, color = Color.White)
@@ -438,6 +443,18 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
             }
         }
     }
+    if (versionsOpen) {
+        OptionsDialog(
+            title = "Versions",
+            subtitle = "Play picks the first one; if a version fails, the next is tried automatically.",
+            options = item.sources.mapIndexed { i, src ->
+                MenuOption((src.label ?: src.providerName) + if (i == 0 && firstSource == null || src == firstSource) "  ✓" else "", Icons.Filled.PlayArrow) {
+                    firstSource = src; versionsOpen = false; play(fromStart = false)
+                }
+            },
+            onDismiss = { versionsOpen = false },
+        )
+    }
 }
 
 @Composable
@@ -463,8 +480,13 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
         return
     }
     var error by remember { mutableStateOf<String?>(null) }
-    val detail by produceState<SeriesDetail?>(null, item.key) {
-        value = try { repo.seriesDetail(item) } catch (e: Exception) { error = e.message ?: "Couldn't load episodes"; null }
+    // Merged duplicates: the copies still shown for this profile; each has its own episode list.
+    val shownVersions = remember(item) { (repo.visible.value.seriesByKey[key]?.versions ?: item.versions) }
+    var versionId by rememberSaveable { mutableStateOf(repo.seriesVersionChoice[key] ?: shownVersions.firstOrNull()?.seriesId) }
+    val detail by produceState<SeriesDetail?>(null, item.key, versionId) {
+        value = null
+        versionId?.let { repo.seriesVersionChoice[key] = it }
+        value = try { repo.seriesDetail(repo.seriesAsChosen(item)) } catch (e: Exception) { error = e.message ?: "Couldn't load episodes"; null }
     }
 
     val seasons = detail?.seasons.orEmpty()
@@ -549,6 +571,20 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                 }
             }
 
+            if (shownVersions.size > 1) {
+                Spacer(Modifier.height(10.dp))
+                // Unique labels (two copies can sit in identically named categories).
+                val labels = shownVersions.mapIndexed { i, v ->
+                    if (shownVersions.count { it.label == v.label } > 1) "${v.label} (${i + 1})" else v.label
+                }
+                val selected = labels.getOrNull(shownVersions.indexOfFirst { it.seriesId == versionId }.coerceAtLeast(0)).orEmpty()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("Version", size = 12.sp, color = G.TextDim)
+                    CategoryChips(labels, selected, horizontalPadding = 10.dp) { l ->
+                        versionId = shownVersions.getOrNull(labels.indexOf(l))?.seriesId ?: versionId
+                    }
+                }
+            }
             Spacer(Modifier.weight(1f))
             if (seasons.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
