@@ -107,7 +107,12 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     val repo = GlassApp.repo
     val series = remember { if (req.kind == "episode") repo.catalogue.value.seriesByKey[req.refKey] else null }
     val segments by produceState<com.bscott.glasstv.data.EpisodeSegments?>(null) {
-        if (req.kind == "episode") value = runCatching { repo.episodeSegments(series, repo.tmdb.value[req.refKey]?.id, req.season, req.episode) }.getOrNull()
+        if (req.kind != "episode") return@produceState
+        // Wait (briefly) for the video's length: it lets TheIntroDB match the exact release.
+        var waited = 0
+        while (waited < 8_000 && (exo.duration == C.TIME_UNSET || exo.duration <= 0)) { delay(250); waited += 250 }
+        val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+        value = runCatching { repo.episodeSegments(series, repo.tmdb.value[req.refKey]?.id, req.season, req.episode, dur) }.getOrNull()
     }
     val nextEp by produceState<com.bscott.glasstv.data.Episode?>(null) {
         if (series != null) value = runCatching { repo.nextEpisode(series, req.season, req.episode) }.getOrNull()

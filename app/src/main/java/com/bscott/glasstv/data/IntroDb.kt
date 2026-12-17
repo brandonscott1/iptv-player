@@ -31,3 +31,36 @@ class IntroDbClient(private val cache: DiskCache) {
 
     companion object { private const val MAX_AGE = 3L * 24 * 60 * 60 * 1000 }
 }
+
+/**
+ * TheIntroDB (theintrodb.org): community intro/recap/credits times by TMDB id; free for
+ * anonymous reads (30 requests per 10s). Segments come as lists of {start_ms, end_ms};
+ * a missing intro/recap start means "from the beginning", a missing credits end "to the end".
+ * The video's length is sent too, so the right release (e.g. extended cut) is matched.
+ */
+class TheIntroDbClient(private val cache: DiskCache) {
+    fun episode(tmdbId: Int, season: Int, episode: Int, durationMs: Long?): EpisodeSegments? {
+        val url = buildString {
+            append("https://api.theintrodb.org/v4/media?tmdb_id=").append(tmdbId)
+            append("&season=").append(season).append("&episode=").append(episode)
+            if (durationMs != null && durationMs > 0) append("&duration_ms=").append(durationMs)
+        }
+        val json = runCatching { JSONObject(cache.fetch(url, "Halo/1.0", MAX_AGE).readText()) }.getOrNull() ?: return null
+        fun seg(name: String, endRequired: Boolean): Segment? {
+            val a = json.optJSONArray(name) ?: return null
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val start = if (o.isNull("start_ms")) 0L else o.optLong("start_ms", 0L)
+                val end = if (o.isNull("end_ms")) null else o.optLong("end_ms")
+                if (end == null && endRequired) continue
+                val e = end ?: Long.MAX_VALUE
+                if (e > start) return Segment(start, e)
+            }
+            return null
+        }
+        val s = EpisodeSegments(seg("intro", true), seg("recap", true), seg("credits", false))
+        return s.takeIf { it.intro != null || it.recap != null || it.outro != null }
+    }
+
+    companion object { private const val MAX_AGE = 3L * 24 * 60 * 60 * 1000 }
+}

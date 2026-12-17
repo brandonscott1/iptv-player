@@ -501,13 +501,22 @@ class Repository(private val context: Context) {
     // ---------------------------------------------------------------- skip intro
 
     private val introDb by lazy { IntroDbClient(cache) }
+    private val theIntroDb by lazy { TheIntroDbClient(cache) }
 
     /** Intro/recap/credits times for an episode, if the community database has them. */
-    suspend fun episodeSegments(series: SeriesItem?, tmdbId: Int?, season: Int, episode: Int): EpisodeSegments? = withContext(Dispatchers.IO) {
+    /**
+     * Two community sources: TheIntroDB first (by TMDB id, largest dataset), then introdb.app
+     * (by IMDb id) for anything the first doesn't have — each segment is taken from whichever has it.
+     */
+    suspend fun episodeSegments(series: SeriesItem?, tmdbId: Int?, season: Int, episode: Int, durationMs: Long? = null): EpisodeSegments? = withContext(Dispatchers.IO) {
         if (season <= 0 || episode <= 0) return@withContext null
         val id = tmdbId ?: series?.tmdbId ?: series?.let { runCatching { tmdbForSeries(it) }.getOrNull()?.id } ?: return@withContext null
-        val imdb = tmdbClient()?.imdbId(true, id) ?: return@withContext null
-        introDb.episode(imdb, season, episode)
+        val a = runCatching { theIntroDb.episode(id, season, episode, durationMs) }.getOrNull()
+        if (a != null && a.intro != null && a.outro != null) return@withContext a
+        val b = tmdbClient()?.imdbId(true, id)?.let { imdb -> runCatching { introDb.episode(imdb, season, episode) }.getOrNull() }
+        if (a == null) return@withContext b
+        if (b == null) return@withContext a
+        EpisodeSegments(a.intro ?: b.intro, a.recap ?: b.recap, a.outro ?: b.outro)
     }
 
     /** Series copy chosen on the series page (series key → provider series id), for this session. */
