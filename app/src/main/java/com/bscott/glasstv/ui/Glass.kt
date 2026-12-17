@@ -204,7 +204,7 @@ class KeyState {
 enum class FocusStyle {
     /** Text/controls: turns into a solid white pill with dark text (tvOS buttons, menus). */
     Pill,
-    /** Artwork: lifts towards you with a soft shadow and a passing shine. */
+    /** Artwork: lifts towards you with a soft shadow (no sheen, so scrolling rows stays calm). */
     Lift,
 }
 
@@ -250,10 +250,10 @@ fun FocusCard(
     )
     val shine = remember { Animatable(-1f) }
     LaunchedEffect(focused) {
-        if (focused) {
+        if (focused && style != FocusStyle.Lift) {
             // A light sweep across the glass/artwork as it takes focus (once, not looping).
             shine.snapTo(-0.7f)
-            shine.animateTo(1.7f, tween(if (style == FocusStyle.Lift) 1_000 else 700))
+            shine.animateTo(1.7f, tween(700))
         }
     }
     val shape = RoundedCornerShape(corner)
@@ -293,7 +293,7 @@ fun FocusCard(
             .then(if (tint.alpha > 0f && tint.alpha < 0.99f && !(focused && style == FocusStyle.Pill)) Modifier.glassEdges(corner, if (focused) 1.3f else 0.8f) else Modifier)
             .drawWithContent {
                 drawContent()
-                if (focused && shine.value < 1.6f && (style == FocusStyle.Lift || bg.luminance() < 0.8f)) {
+                if (focused && shine.value < 1.6f && style != FocusStyle.Lift && bg.luminance() < 0.8f) {
                     val w = size.width
                     val x = shine.value * w
                     drawRect(
