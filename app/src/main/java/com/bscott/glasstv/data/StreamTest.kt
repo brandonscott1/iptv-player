@@ -40,7 +40,7 @@ object StreamTest {
         // 1. Account + the streaming server the provider names.
         var serverBase: String? = null
         val apiUrl = "$base/player_api.php?username=${java.net.URLEncoder.encode(cfg.username.trim(), "UTF-8")}&password=${java.net.URLEncoder.encode(cfg.password.trim(), "UTF-8")}"
-        val api = probe(apiUrl, ua, hide, wantJson = true)
+        val api = probe(apiUrl, ua, ::hide, wantJson = true)
         runCatching {
             val json = JSONObject(api.body)
             val u = json.optJSONObject("user_info")
@@ -59,12 +59,12 @@ object StreamTest {
         for (b in bases) {
             if (live != null) for (fmt in listOf("ts", "m3u8")) {
                 val url = b + live.url.removePrefix(base).replace(Regex("\\.(ts|m3u8)$"), ".$fmt")
-                val r = probe(url, ua, hide)
+                val r = probe(url, ua, ::hide)
                 lines.add(Line("Live .$fmt via ${host(b)}", r.text, r.ok))
                 if (r.ok && fix == null) fix = b to fmt
             }
             if (film != null) {
-                val r = probe(b + film.url.removePrefix(base), ua, hide)
+                val r = probe(b + film.url.removePrefix(base), ua, ::hide)
                 lines.add(Line("Film via ${host(b)}", r.text, r.ok))
             }
         }
