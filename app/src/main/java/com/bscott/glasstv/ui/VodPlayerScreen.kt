@@ -180,19 +180,46 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var subOffset by remember { mutableLongStateOf(0L) }
     var onlineList by remember { mutableStateOf<List<com.bscott.glasstv.data.OnlineSub>?>(null) }
     var timingOpen by remember { mutableStateOf(false) }
-    var cueText by remember { mutableStateOf<String?>(null) }
+    var subScale by remember { mutableStateOf(1.0) } // frame-rate drift fix (25 ↔ 23.976 fps)
+    var subSize by remember { mutableIntStateOf(store.subtitleSize) }
+    var cue by remember { mutableStateOf<com.bscott.glasstv.data.Cue?>(null) }
+    var candidates by remember { mutableStateOf<List<com.bscott.glasstv.data.OnlineSub>>(emptyList()) }
+    fun durationMs() = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
     fun streamHasSubs() = exo.currentTracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { g.isTrackSupported(it) } }
+    fun applySubs(sub: com.bscott.glasstv.data.OnlineSub, list: List<com.bscott.glasstv.data.Cue>, quiet: Boolean) {
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        cues = list; cueSource = sub; subOffset = 0; subScale = 1.0
+        store.preferredSubtitles = repo.subtitleLanguage() // next time they load by themselves
+        if (!quiet) playback.notify("Subtitles on · ${sub.source ?: "online"}")
+    }
+    /** Loads [sub]; if it only covers part of the dialogue (forced/foreign-only), moves on to the next file. */
     fun useOnline(sub: com.bscott.glasstv.data.OnlineSub, quiet: Boolean = false) {
         scope.launch {
-            runCatching { repo.loadSubtitle(sub) }
-                .onSuccess { list ->
-                    if (list.isEmpty()) { playback.notify("Those subtitles were empty – try another"); return@onSuccess }
-                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-                    cues = list; cueSource = sub; subOffset = 0
-                    store.preferredSubtitles = repo.subtitleLanguage() // next time they load by themselves
-                    if (!quiet) playback.notify("Subtitles on · ${sub.source ?: "online"}")
+            val rest = candidates.dropWhile { it != sub }.drop(1)
+            for (s in listOf(sub) + rest.take(3)) {
+                val list = runCatching { repo.loadSubtitle(s) }.getOrNull() ?: continue
+                if (list.isEmpty()) continue
+                if (com.bscott.glasstv.data.SubtitleParser.looksPartial(list, durationMs())) {
+                    if (!quiet) playback.notify("That file only has some of the lines – trying the next one")
+                    continue
                 }
-                .onFailure { playback.notify(it.message ?: "Couldn't load subtitles") }
+                applySubs(s, list, quiet)
+                return@launch
+            }
+            playback.notify("Couldn't find complete subtitles – try another from the list")
+        }
+    }
+    /** Automatic pick: of the best three regular files, the most complete one. */
+    fun autoPick(list: List<com.bscott.glasstv.data.OnlineSub>) {
+        scope.launch {
+            val pool = list.filter { !it.forced && !it.hearingImpaired }.take(3).ifEmpty { list.take(3) }
+            var best: Pair<com.bscott.glasstv.data.OnlineSub, List<com.bscott.glasstv.data.Cue>>? = null
+            for (s in pool) {
+                val cs = runCatching { repo.loadSubtitle(s) }.getOrNull() ?: continue
+                if (cs.isEmpty() || com.bscott.glasstv.data.SubtitleParser.looksPartial(cs, durationMs())) continue
+                if (best == null || cs.size > best.second.size) best = s to cs
+            }
+            best?.let { (s, cs) -> applySubs(s, cs, quiet = true) }
         }
     }
     fun searchOnline(auto: Boolean) {
@@ -200,8 +227,9 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         scope.launch {
             runCatching { repo.onlineSubtitles(req.kind, req.refKey, req.season, req.episode) }
                 .onSuccess { list ->
+                    candidates = list
                     when {
-                        auto -> list.firstOrNull()?.let { useOnline(it, quiet = true) }
+                        auto -> autoPick(list)
                         list.isEmpty() -> playback.notify("No subtitles found for this title")
                         else -> onlineList = list
                     }
@@ -219,11 +247,13 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         while (waited < 20_000 && exo.playbackState != Player.STATE_READY) { delay(250); waited += 250 }
         if (!streamHasSubs()) searchOnline(auto = true)
     }
-    LaunchedEffect(cues, subOffset) {
-        val c = cues ?: run { cueText = null; return@LaunchedEffect }
+    LaunchedEffect(cues, subOffset, subScale) {
+        val c = cues ?: run { cue = null; return@LaunchedEffect }
         while (true) {
-            cueText = com.bscott.glasstv.data.SubtitleParser.at(c, exo.currentPosition - subOffset)?.text
-            delay(100)
+            val t = ((exo.currentPosition - subOffset) * subScale).toLong()
+            val now = com.bscott.glasstv.data.SubtitleParser.at(c, t)
+            if (now != cue) cue = now
+            delay(50)
         }
     }
 
@@ -325,16 +355,12 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             else -> Unit
         }
 
-        // Online subtitles, Apple-style: white with a soft shadow, lifted above the controls.
-        cueText?.let { line ->
-            androidx.compose.material3.Text(
-                text = line,
-                color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 2f), blurRadius = 8f)),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 120.dp, end = 120.dp, bottom = if (overlay) 210.dp else 54.dp),
+        // Online subtitles, Netflix-style: white, outlined with a drop shadow, lifted above the controls.
+        cue?.let { c ->
+            NetflixSubtitle(
+                raw = c.text, size = subSize,
+                modifier = if (c.top) Modifier.align(Alignment.TopCenter).padding(start = 140.dp, end = 140.dp, top = 56.dp)
+                else Modifier.align(Alignment.BottomCenter).padding(start = 140.dp, end = 140.dp, bottom = if (overlay) 210.dp else 58.dp),
             )
         }
 
@@ -438,7 +464,8 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             base.forEach { (label, apply) -> add(label to { apply(); cues = null; cueSource = null }) }
             cueSource?.let { s ->
                 add("Online · ${s.label}  ✓" to {})
-                add("Subtitle timing (${offsetLabel(subOffset)})" to { timingOpen = true })
+                add("Subtitle timing (${offsetLabel(subOffset)}${if (subScale != 1.0) ", drift fixed" else ""})" to { timingOpen = true })
+                add("Text size: ${SUB_SIZE_NAMES[subSize]}" to { subSize = (subSize + 1) % 3; store.subtitleSize = subSize; playback.notify("Subtitle size: ${SUB_SIZE_NAMES[subSize]}") })
             }
             if (canFindOnline) add(
                 (if (repo.hasSubtitleKey) "Find subtitles online…" else "Find subtitles online (needs a key)") to {
@@ -470,7 +497,9 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             options = listOf(
                 MenuOption("Earlier (−0.5s)") { subOffset -= 500; timingOpen = true },
                 MenuOption("Later (+0.5s)") { subOffset += 500; timingOpen = true },
-                MenuOption("Reset") { subOffset = 0; timingOpen = true },
+                MenuOption("Fix: lines get later and later") { subScale = 25.0 / 23.976; timingOpen = true },
+                MenuOption("Fix: lines get earlier and earlier") { subScale = 23.976 / 25.0; timingOpen = true },
+                MenuOption("Reset") { subOffset = 0; subScale = 1.0; timingOpen = true },
             ),
             onDismiss = { timingOpen = false },
         )
@@ -543,6 +572,47 @@ private fun trackOptions(exo: androidx.media3.exoplayer.ExoPlayer, type: Int, st
         }
     }
     return out
+}
+
+private val SUB_SIZE_NAMES = listOf("Small", "Medium", "Large")
+private val SUB_SIZES = listOf(22, 27, 33)
+private val ITALIC = Regex("(?i)</?i>")
+
+/**
+ * Netflix-style subtitle: white text with a thin dark outline and a soft drop shadow, centred,
+ * italics kept (off-screen voices). The outline is a stroked copy drawn underneath.
+ */
+@Composable
+internal fun NetflixSubtitle(raw: String, size: Int, modifier: Modifier) {
+    val text = remember(raw) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            var italic = false
+            var i = 0
+            for (m in ITALIC.findAll(raw)) {
+                val chunk = raw.substring(i, m.range.first)
+                if (italic) withStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(chunk) } else append(chunk)
+                italic = !m.value.startsWith("</")
+                i = m.range.last + 1
+            }
+            val tail = raw.substring(i)
+            if (italic) withStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(tail) } else append(tail)
+        }
+    }
+    val fs = SUB_SIZES[size.coerceIn(0, 2)].sp
+    val base = androidx.compose.ui.text.TextStyle(
+        fontSize = fs, lineHeight = fs * 1.22f, fontWeight = FontWeight.Medium,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center, letterSpacing = 0.2.sp,
+    )
+    Box(modifier) {
+        androidx.compose.material3.Text(
+            text, color = Color(0xE6000000),
+            style = base.copy(drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 5f, join = androidx.compose.ui.graphics.StrokeJoin.Round)),
+        )
+        androidx.compose.material3.Text(
+            text, color = Color.White,
+            style = base.copy(shadow = androidx.compose.ui.graphics.Shadow(Color(0xB3000000), androidx.compose.ui.geometry.Offset(0f, 3f), blurRadius = 7f)),
+        )
+    }
 }
 
 private fun offsetLabel(ms: Long): String = when {

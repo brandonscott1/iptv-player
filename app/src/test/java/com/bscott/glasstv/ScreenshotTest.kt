@@ -9,6 +9,8 @@ import android.graphics.drawable.Drawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -414,5 +416,18 @@ class ScreenshotTest {
     @Test fun s18_diagnostics() = shot("18-diagnostics") {
         com.bscott.glasstv.data.Diag.log("Playback", "Sintel · Demo: HTTP 404 at http://h.example/movie/user/pass/1.mp4?username=a&password=b")
         com.bscott.glasstv.ui.DiagnosticsScreen(nav(Route.Settings))
+    }
+
+    @Test fun s19_subtitles() = shot("19-subtitles") {
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF6C7A89), androidx.compose.ui.graphics.Color(0xFFD9D2C5)))
+            )
+        ) {
+            com.bscott.glasstv.ui.NetflixSubtitle(
+                "- Did you hear that?\n- <i>Stay where you are.</i>", 1,
+                androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 58.dp),
+            )
+        }
     }
 }

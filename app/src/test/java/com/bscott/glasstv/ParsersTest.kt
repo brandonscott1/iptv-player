@@ -230,12 +230,27 @@ class ParsersTest {
         val cues = p.parse(srt)
         assertEquals(2, cues.size)
         assertEquals(1_500L, cues[0].startMs)
-        assertEquals("Hello there", cues[0].text)
+        assertEquals("<i>Hello</i> there", cues[0].text)
         assertEquals("Second\nline", cues[1].text)
-        assertEquals("Hello there", p.at(cues, 2_000)?.text)
+        assertEquals("<i>Hello</i> there", p.at(cues, 2_000)?.text)
+        assertEquals(true, cues[1].top)
         assertEquals(null, p.at(cues, 3_500))
         assertEquals("Second\nline", p.at(cues, 6_000)?.text)
         val vtt = p.parse("WEBVTT\n\n00:01.000 --> 00:02.000\nShort")
         assertEquals(1_000L, vtt[0].startMs)
+    }
+
+    @Test
+    fun messySubtitles() {
+        val p = com.bscott.glasstv.data.SubtitleParser
+        // No blank line between cues, whitespace-only separators, UTF-16 with a BOM.
+        val messy = "1\n00:00:01,000 --> 00:00:02,000\nOne\n2\n00:00:03,000 --> 00:00:04,000\nTwo\n \n3\n00:00:05,000 --> 00:00:06,000\n<font color=\"#fff\">Three</font>\n"
+        val cues = p.parse(messy)
+        assertEquals(listOf("One", "Two", "Three"), cues.map { it.text })
+        val utf16 = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + messy.toByteArray(Charsets.UTF_16LE)
+        assertEquals(3, p.parse(p.decode(utf16)).size)
+        assertEquals(true, p.looksPartial(cues, 100 * 60_000L))
+        val forced = com.bscott.glasstv.data.OnlineSub("u", "en", "Film.2010.1080p.FORCED", null, false, 0)
+        assertEquals(true, forced.forced)
     }
 }

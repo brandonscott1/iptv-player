@@ -373,6 +373,11 @@ class Store(private val context: Context) {
         get() = prefs.getString("prefSubs", null)
         set(v) { prefs.edit().putString("prefSubs", v).apply() }
 
+    /** Subtitle text size: 0 small, 1 medium, 2 large. */
+    var subtitleSize: Int
+        get() = prefs.getInt("subSize", 1)
+        set(v) { prefs.edit().putInt("subSize", v.coerceIn(0, 2)).apply() }
+
     var autoplayNext: Boolean
         get() = prefs.getBoolean("autoplayNext", true)
         set(v) { prefs.edit().putBoolean("autoplayNext", v).apply() }

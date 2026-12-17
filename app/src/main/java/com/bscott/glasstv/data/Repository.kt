@@ -558,7 +558,8 @@ class Repository(private val context: Context) {
         val id = tmdbClient()?.let { runCatching { it.imdbId(tv, tmdbId) }.getOrNull() } ?: tmdbId.toString()
         val found = wyzie.search(key, id, if (tv) season else null, if (tv) episode else null, subtitleLanguage())
         // Regular before SDH, then the most downloaded (usually the most common release timing).
-        found.sortedWith(compareBy<OnlineSub> { it.hearingImpaired }.thenByDescending { it.downloads })
+        // Full subtitles before "forced" (foreign-parts-only) ones, regular before SDH, then most downloaded.
+        found.sortedWith(compareBy<OnlineSub> { it.forced }.thenBy { it.hearingImpaired }.thenByDescending { it.downloads })
     }
 
     suspend fun loadSubtitle(sub: OnlineSub): List<Cue> = withContext(Dispatchers.IO) {
