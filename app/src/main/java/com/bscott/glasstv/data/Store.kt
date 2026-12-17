@@ -344,6 +344,22 @@ class Store(private val context: Context) {
 
     // ---------------------------------------------------------------- progress (per profile)
 
+    // ---------------------------------------------------------------- playback preferences (per profile)
+
+    /** Audio language to pick when a title has several (ISO code, e.g. "en"). */
+    var preferredAudio: String
+        get() = prefs.getString("prefAudio", "en") ?: "en"
+        set(v) { prefs.edit().putString("prefAudio", v).apply() }
+
+    /** Subtitle language to switch on automatically, or null for subtitles off. */
+    var preferredSubtitles: String?
+        get() = prefs.getString("prefSubs", null)
+        set(v) { prefs.edit().putString("prefSubs", v).apply() }
+
+    var autoplayNext: Boolean
+        get() = prefs.getBoolean("autoplayNext", true)
+        set(v) { prefs.edit().putBoolean("autoplayNext", v).apply() }
+
     fun saveProgress(p: WatchProgress) {
         val map = _progress.value.toMutableMap()
         map[p.key] = p

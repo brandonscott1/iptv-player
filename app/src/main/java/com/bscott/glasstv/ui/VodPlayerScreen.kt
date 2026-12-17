@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.runtime.produceState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -90,7 +91,44 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         )
     }
 
-    LaunchedEffect(Unit) { playback.playVod(req.progressKey, req.title, req.sources, req.startMs) }
+    LaunchedEffect(Unit) {
+        // The profile's languages: preferred audio, subtitles on in a language or off.
+        val subs = store.preferredSubtitles
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setPreferredAudioLanguage(store.preferredAudio)
+            .setPreferredTextLanguage(subs)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs == null)
+            .build()
+        playback.playVod(req.progressKey, req.title, req.sources, req.startMs)
+    }
+
+    // Episodes: skip intro/recap (community timestamps) and the next episode.
+    val repo = GlassApp.repo
+    val series = remember { if (req.kind == "episode") repo.catalogue.value.seriesByKey[req.refKey] else null }
+    val segments by produceState<com.bscott.glasstv.data.EpisodeSegments?>(null) {
+        if (req.kind == "episode") value = runCatching { repo.episodeSegments(series, repo.tmdb.value[req.refKey]?.id, req.season, req.episode) }.getOrNull()
+    }
+    val nextEp by produceState<com.bscott.glasstv.data.Episode?>(null) {
+        if (series != null) value = runCatching { repo.nextEpisode(series, req.season, req.episode) }.getOrNull()
+    }
+    var nextCancelled by remember { mutableStateOf(false) }
+
+    fun playNext() {
+        val ep = nextEp ?: return
+        finished = true
+        save(markWatched = true)
+        nav.replace(
+            Route.Play(
+                PlayRequest(
+                    progressKey = ep.key, kind = "episode", title = req.title,
+                    subtitle = "S${ep.season} E${ep.episode} · ${ep.title}",
+                    image = ep.image ?: req.image, sources = listOf(ep.source), refKey = req.refKey,
+                    season = ep.season, episode = ep.episode, startMs = 0,
+                )
+            )
+        )
+    }
     DisposableEffect(Unit) {
         onDispose {
             if (!finished) save()
@@ -106,6 +144,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
             playing = exo.playWhenReady
             if (exo.playbackState == Player.STATE_ENDED && !finished) {
+                if (nextEp != null && store.autoplayNext && !nextCancelled) { playNext(); break }
                 finished = true
                 save(markWatched = true)
                 nav.back()
@@ -143,6 +182,22 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         if (overlay && playing && !buttonsFocused && !iconsFocused && trackMenu == null) { delay(4_500); overlay = false }
     }
     val title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(req.title)
+    // "Skip intro"/"Skip recap" while inside one (until 1.5s before its end).
+    val skipOffer: Pair<String, com.bscott.glasstv.data.Segment>? = segments?.let { s ->
+        listOfNotNull(s.recap?.let { "Skip recap" to it }, s.intro?.let { "Skip intro" to it })
+            .firstOrNull { (_, g) -> position >= g.startMs && position < g.endMs - 1_500 }
+    }
+    // Next episode: from the end credits (community timestamp) or the last 25 seconds.
+    val creditsAt = segments?.outro?.startMs?.takeIf { duration == 0L || it < duration } ?: (duration - 25_000)
+    val showNext = nextEp != null && store.autoplayNext && !nextCancelled && duration > 60_000 && position >= creditsAt
+    var countdown by remember { mutableIntStateOf(10) }
+    LaunchedEffect(showNext) {
+        if (!showNext) return@LaunchedEffect
+        countdown = 10
+        while (countdown > 0) { delay(1_000); if (exo.playWhenReady) countdown-- }
+        playNext()
+    }
+    androidx.activity.compose.BackHandler(enabled = showNext) { nextCancelled = true }
     val logo = GlassApp.repo.tmdb.collectAsState().value[req.refKey]?.logo
 
     Box(
@@ -157,6 +212,10 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                 }
                 if (iconsFocused) {
                     return@onKeyEvent if (e.key == Key.DirectionDown) { requestFocusSafely(fr); poke(); true } else { poke(); false }
+                }
+                if (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter) {
+                    skipOffer?.let { (_, seg) -> exo.seekTo(seg.endMs); position = seg.endMs; return@onKeyEvent true }
+                    if (showNext) { playNext(); return@onKeyEvent true }
                 }
                 when (e.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar -> {
@@ -195,6 +254,43 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                 session?.lastError?.let { T(it, size = 12.sp, color = Color(0xFFFFB4A8), maxLines = 2, modifier = Modifier.widthIn(max = 520.dp)) }
             }
             else -> Unit
+        }
+
+        // Skip intro / recap: bottom-right, already "selected" — OK skips.
+        AnimatedVisibility(
+            visible = skipOffer != null && !showNext, enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 60.dp, bottom = if (overlay) 196.dp else 60.dp),
+        ) {
+            Row(
+                Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White).padding(horizontal = 20.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T(skipOffer?.first ?: "Skip intro", size = 15.sp, weight = FontWeight.SemiBold, color = Color(0xFF0B0D12))
+                Spacer(Modifier.width(10.dp))
+                T("OK", size = 11.sp, weight = FontWeight.Bold, color = Color(0xFF0B0D12).copy(alpha = 0.55f))
+            }
+        }
+
+        // Next episode, Netflix-style: counts down, OK plays now, Back keeps watching the credits.
+        AnimatedVisibility(
+            visible = showNext, enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 60.dp, bottom = if (overlay) 196.dp else 60.dp),
+        ) {
+            val ep = nextEp
+            Column(Modifier.widthIn(max = 380.dp).glass(corner = 18.dp, tint = G.GlassStrong).padding(horizontal = 18.dp, vertical = 14.dp)) {
+                T("Next episode", size = 12.sp, weight = FontWeight.SemiBold, color = G.TextDim)
+                if (ep != null) T("S${ep.season} E${ep.episode} · ${ep.title}", size = 16.sp, weight = FontWeight.SemiBold, maxLines = 2)
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color(0xFF0B0D12), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        T("Play in ${countdown}s", size = 13.sp, weight = FontWeight.SemiBold, color = Color(0xFF0B0D12))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    T("OK play now · Back cancel", size = 11.sp, color = G.TextDim)
+                }
+            }
         }
 
         // Paused: a quiet glass play symbol in the middle (tvOS style).
@@ -254,7 +350,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
 
     trackMenu?.let { type ->
         val back = if (type == C.TRACK_TYPE_TEXT || type == C.TRACK_TYPE_AUDIO) iconsFr else buttonsFr
-        val options = trackOptions(exo, type)
+        val options = trackOptions(exo, type, store)
         OptionsDialog(
             title = if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitles",
             subtitle = if (options.size <= (if (type == C.TRACK_TYPE_TEXT) 1 else 0)) "This title doesn't offer any others." else null,
@@ -296,11 +392,12 @@ private fun Scrubber(position: Long, duration: Long, seekLabel: String?) {
 }
 
 /** Audio or subtitle choices from the stream itself (label, apply). */
-private fun trackOptions(exo: androidx.media3.exoplayer.ExoPlayer, type: Int): List<Pair<String, () -> Unit>> {
+private fun trackOptions(exo: androidx.media3.exoplayer.ExoPlayer, type: Int, store: com.bscott.glasstv.data.Store): List<Pair<String, () -> Unit>> {
     val out = ArrayList<Pair<String, () -> Unit>>()
     if (type == C.TRACK_TYPE_TEXT) {
         out.add("Off" to {
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            store.preferredSubtitles = null // remembered for this profile
         })
     }
     for (g in exo.currentTracks.groups) {
@@ -321,6 +418,10 @@ private fun trackOptions(exo: androidx.media3.exoplayer.ExoPlayer, type: Int): L
                     .setTrackTypeDisabled(type, false)
                     .setOverrideForType(override)
                     .build()
+                // Remembered for this profile: next time this language is picked automatically.
+                f.language?.takeIf { it.isNotBlank() && it != "und" }?.let { code ->
+                    if (type == C.TRACK_TYPE_AUDIO) store.preferredAudio = code else store.preferredSubtitles = code
+                }
             })
         }
     }

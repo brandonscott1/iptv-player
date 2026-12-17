@@ -417,6 +417,26 @@ class Repository(private val context: Context) {
 
     fun clearCache() = cache.clear()
 
+    // ---------------------------------------------------------------- skip intro
+
+    private val introDb by lazy { IntroDbClient(cache) }
+
+    /** Intro/recap/credits times for an episode, if the community database has them. */
+    suspend fun episodeSegments(series: SeriesItem?, tmdbId: Int?, season: Int, episode: Int): EpisodeSegments? = withContext(Dispatchers.IO) {
+        if (season <= 0 || episode <= 0) return@withContext null
+        val id = tmdbId ?: series?.tmdbId ?: series?.let { runCatching { tmdbForSeries(it) }.getOrNull()?.id } ?: return@withContext null
+        val imdb = tmdbClient()?.imdbId(true, id) ?: return@withContext null
+        introDb.episode(imdb, season, episode)
+    }
+
+    /** The episode after [season]/[episode] in a series (next in the season, else first of the next). */
+    suspend fun nextEpisode(series: SeriesItem, season: Int, episode: Int): Episode? {
+        val seasons = runCatching { seriesDetail(series) }.getOrNull()?.seasons ?: return null
+        val ordered = seasons.toSortedMap().values.flatMap { eps -> eps.sortedBy { it.episode } }
+        val i = ordered.indexOfFirst { it.season == season && it.episode == episode }
+        return if (i >= 0) ordered.getOrNull(i + 1) else null
+    }
+
     // ---------------------------------------------------------------- TMDB artwork
 
     private val _tmdb = MutableStateFlow<Map<String, TmdbInfo>>(emptyMap())

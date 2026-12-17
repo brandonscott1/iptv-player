@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -302,6 +303,20 @@ fun SettingsScreen(nav: Navigator) {
         if (providers.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             FieldRow("Stream test", "Check why channels or films won't play") { nav.go(Route.StreamTest) }
+        }
+
+        // Playback (this profile): autoplay and the remembered languages.
+        Spacer(Modifier.height(8.dp))
+        var autoplay by remember { mutableStateOf(repo.store.autoplayNext) }
+        FieldRow("Autoplay next episode", if (autoplay) "On · counts down at the credits" else "Off") {
+            autoplay = !autoplay; repo.store.autoplayNext = autoplay
+        }
+        Spacer(Modifier.height(8.dp))
+        var langsTick by remember { mutableIntStateOf(0) }
+        val audio = remember(langsTick) { java.util.Locale(repo.store.preferredAudio).displayLanguage.ifBlank { repo.store.preferredAudio } }
+        val subs = remember(langsTick) { repo.store.preferredSubtitles?.let { java.util.Locale(it).displayLanguage } ?: "Off" }
+        FieldRow("Audio & subtitles", "$audio audio · subtitles $subs · select to reset") {
+            repo.store.preferredAudio = "en"; repo.store.preferredSubtitles = null; langsTick++
         }
 
         Spacer(Modifier.height(16.dp))

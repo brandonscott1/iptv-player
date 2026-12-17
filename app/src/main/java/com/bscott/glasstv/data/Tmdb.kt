@@ -105,6 +105,11 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         return null
     }
 
+    /** IMDb id for a TMDB film/series (for intro-timestamp lookups); cached a month. */
+    fun imdbId(tv: Boolean, id: Int): String? =
+        runCatching { get(if (tv) "/tv/$id/external_ids" else "/movie/$id/external_ids", maxAgeMs = 30L * 24 * 60 * 60 * 1000) }
+            .getOrNull()?.str("imdb_id")?.takeIf { it.startsWith("tt") }
+
     /** TMDB's genre names for films or series (id → name). */
     fun genres(tv: Boolean): List<Pair<Int, String>> {
         val a = get(if (tv) "/genre/tv/list" else "/genre/movie/list", maxAgeMs = 30L * 24 * 60 * 60 * 1000).optJSONArray("genres") ?: return emptyList()
