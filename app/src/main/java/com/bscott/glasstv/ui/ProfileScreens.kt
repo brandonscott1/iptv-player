@@ -224,7 +224,7 @@ private fun ProfileTile(
         // round clip so it overlaps the edge instead of being cut off.
         val scale by androidx.compose.animation.core.animateFloatAsState(
             if (focused) 1.14f else 1f,
-            androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 420f), label = "tile",
+            androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 520f), label = "tile",
         )
         Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
             FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 60.dp, style = FocusStyle.Lift, tint = Color.Transparent, focusedScale = 1f, onFocusChange = { focused = it }) {

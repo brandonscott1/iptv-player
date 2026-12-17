@@ -151,7 +151,7 @@ class KeyState {
 enum class FocusStyle {
     /** Text/controls: turns into a solid white pill with dark text (tvOS buttons, menus). */
     Pill,
-    /** Artwork: lifts towards you with a deep shadow, a little tilt and a passing shine. */
+    /** Artwork: lifts towards you with a soft shadow and a passing shine. */
     Lift,
 }
 
@@ -170,7 +170,7 @@ fun tvTint(): Color = if (LocalOnLight.current) Ink else Color.White
 /**
  * The focus treatment used everywhere, modelled on tvOS: no outlines or glows.
  * Pill: the element becomes solid white with dark content. Lift: artwork scales
- * up with a soft shadow, settles from a slight tilt and a light sheen passes over it.
+ * up with a soft shadow, and a light sheen passes over it.
  */
 @Composable
 fun FocusCard(
@@ -192,14 +192,12 @@ fun FocusCard(
     val keyState = remember { KeyState() }
     val scale by animateFloatAsState(
         if (focused) focusedScale else 1f,
-        spring(dampingRatio = 0.68f, stiffness = 420f),
+        spring(dampingRatio = 1f, stiffness = 520f), // no overshoot: a bounce on every move makes rows look shaky
         label = "focusScale",
     )
-    val tilt = remember { Animatable(0f) }
     val shine = remember { Animatable(-1f) }
     LaunchedEffect(focused) {
         if (focused && style == FocusStyle.Lift) {
-            launch { tilt.snapTo(7f); tilt.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 170f)) }
             shine.snapTo(-0.7f)
             shine.animateTo(1.7f, tween(1_000))
         }
@@ -210,7 +208,6 @@ fun FocusCard(
         modifier
             .graphicsLayer {
                 scaleX = scale; scaleY = scale
-                rotationX = tilt.value
                 cameraDistance = 16f * density
             }
             .drawBehind {
