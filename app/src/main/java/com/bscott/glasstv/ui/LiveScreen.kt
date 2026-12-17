@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -315,6 +316,7 @@ private fun StatusOverlay(session: PlayerController.Session?, current: Channel?,
             T("${current?.name ?: s.title} isn't playing", size = 18.sp, weight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             T("Tried ${s.sources.size} source${if (s.sources.size == 1) "" else "s"} across your providers.", size = 12.sp, color = G.TextDim)
+            s.lastError?.let { T(it, size = 12.sp, color = Color(0xFFFFB4A8), maxLines = 2, modifier = Modifier.widthIn(max = 520.dp)) }
             T("Press OK to retry, or ← for the channel list.", size = 12.sp, color = G.TextDim)
         }
         PlayerController.Status.PLAYING -> Unit

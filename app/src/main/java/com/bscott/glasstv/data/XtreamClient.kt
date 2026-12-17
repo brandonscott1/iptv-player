@@ -12,20 +12,42 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
     private val ua = cfg.userAgent
     private val user = cfg.username
     private val pass = cfg.password
+    // Stream URLs put the login in the path: characters like # or ? would cut the URL short
+    // (lists load because those use encoded query parameters, but nothing would play).
+    private val userPath = pathSafe(user.trim())
+    private val passPath = pathSafe(pass.trim())
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun api(action: String?, extra: String = ""): String =
-        "$base/player_api.php?username=${enc(user)}&password=${enc(pass)}" +
+        "$base/player_api.php?username=${enc(user.trim())}&password=${enc(pass.trim())}" +
             (action?.let { "&action=$it" } ?: "") + extra
 
     val xmltvUrl: String get() = "$base/xmltv.php?username=${enc(user)}&password=${enc(pass)}"
 
-    fun liveUrl(streamId: String) = "$base/live/$user/$pass/$streamId.${cfg.liveFormat.ifBlank { "ts" }}"
-    fun movieUrl(streamId: String, ext: String?) = "$base/movie/$user/$pass/$streamId.${ext?.ifBlank { null } ?: "mp4"}"
-    fun episodeUrl(id: String, ext: String?) = "$base/series/$user/$pass/$id.${ext?.ifBlank { null } ?: "mp4"}"
+    /** Container actually used for live streams (may be switched to what the account allows). */
+    var liveFormat: String = cfg.liveFormat.ifBlank { "ts" }
+
+    fun liveUrl(streamId: String) = "$base/live/$userPath/$passPath/$streamId.$liveFormat"
+    fun movieUrl(streamId: String, ext: String?) = "$base/movie/$userPath/$passPath/$streamId.${ext?.ifBlank { null } ?: "mp4"}"
+    fun episodeUrl(id: String, ext: String?) = "$base/series/$userPath/$passPath/$id.${ext?.ifBlank { null } ?: "mp4"}"
 
     private fun source(url: String) = StreamSource(cfg.id, cfg.name, url, ua)
+
+    /** The provider's own account details: status, expiry, connections in use, allowed formats. */
+    fun accountInfo(): AccountInfo? {
+        val f = cache.fetch(api(null), ua, maxAgeMs = 0, force = true)
+        val json = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return null
+        val u = json.optJSONObject("user_info") ?: return null
+        val formats = u.optJSONArray("allowed_output_formats")?.let { a -> (0 until a.length()).map { a.optString(it).lowercase() } }.orEmpty()
+        return AccountInfo(
+            status = u.str("status") ?: if (u.optInt("auth", 1) == 0) "Login rejected" else "Unknown",
+            expires = u.str("exp_date")?.toLongOrNull()?.let { it * 1000 },
+            activeConnections = u.str("active_cons")?.toIntOrNull(),
+            maxConnections = u.str("max_connections")?.toIntOrNull(),
+            formats = formats,
+        )
+    }
 
     /** Checks the login. Throws with a readable message if it fails. */
     fun verify() {
@@ -202,6 +224,10 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
     companion object {
         const val HOUR = 60 * 60 * 1000L
         const val CACHE_MS = 12 * HOUR
+
+        fun pathSafe(s: String): String = s
+            .replace("%", "%25").replace("#", "%23").replace("?", "%3F")
+            .replace("/", "%2F").replace(" ", "%20")
 
         fun normalizeBase(input: String): String {
             var s = input.trim()

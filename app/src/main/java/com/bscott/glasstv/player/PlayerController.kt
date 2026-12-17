@@ -46,6 +46,8 @@ class PlayerController(context: Context) {
         val round: Int = 0,
         /** Quick retries of the current source (connection-limit errors clear in a second). */
         val sameRetries: Int = 0,
+        /** What the server last said, for the error screen (e.g. "HTTP 403 · Max connections reached"). */
+        val lastError: String? = null,
     ) {
         val current: StreamSource? get() = sources.getOrNull(index)
     }
@@ -102,7 +104,11 @@ class PlayerController(context: Context) {
                     player.prepare()
                     return
                 }
-                val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val httpEx = error.cause as? HttpDataSource.InvalidResponseCodeException
+                val http = httpEx?.responseCode
+                val detail = describe(error, httpEx)
+                Log.w(TAG, "Stream failed: $detail")
+                _session.value = _session.value?.copy(lastError = detail)
                 val s = _session.value
                 // 403/429/458/509/5xx are usually "too many connections" or a busy server:
                 // give the same stream one more go before moving on.
@@ -221,6 +227,26 @@ class PlayerController(context: Context) {
             player.stop()
             _session.value = s.copy(status = Status.FAILED)
         }
+    }
+
+    /** Short human description of a playback error, including the server's own message if it sent one. */
+    private fun describe(error: PlaybackException, http: HttpDataSource.InvalidResponseCodeException?): String {
+        if (http != null) {
+            val body = runCatching { String(http.responseBody, Charsets.UTF_8) }.getOrDefault("")
+                .replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim().take(90)
+            val reason = when (http.responseCode) {
+                401 -> "login refused"
+                403 -> "refused by the provider"
+                404 -> "stream not found"
+                429, 458, 509 -> "too many connections"
+                in 500..599 -> "provider server error"
+                else -> "server error"
+            }
+            return "HTTP ${http.responseCode} · $reason" + if (body.isNotEmpty()) " · \"$body\"" else ""
+        }
+        val cause = generateSequence(error.cause as Throwable?) { it.cause }.lastOrNull()
+        return error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ') +
+            (cause?.message?.take(80)?.let { " · $it" } ?: "")
     }
 
     fun release() {

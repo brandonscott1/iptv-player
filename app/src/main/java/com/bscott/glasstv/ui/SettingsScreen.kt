@@ -189,7 +189,7 @@ fun SettingsScreen(nav: Navigator) {
                     onClick = { isNew = false; editing = p },
                     focusRequester = if (i == 0) firstFr else null,
                     focusedScale = 1.03f,
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    modifier = Modifier.fillMaxWidth().height(if (cat.accounts[p.id] != null) 66.dp else 54.dp),
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(26.dp).clip(CircleShape).background(G.Chip), contentAlignment = Alignment.Center) {
@@ -204,6 +204,15 @@ fun SettingsScreen(nav: Navigator) {
                                 (if (p.type == ProviderType.XTREAM) "Xtream Codes · " else "M3U playlist · ") + DiskCache.redact(p.url),
                                 size = 11.sp, color = G.TextDim,
                             )
+                            cat.accounts[p.id]?.let { a ->
+                                val parts = listOfNotNull(
+                                    a.status,
+                                    if (a.activeConnections != null && a.maxConnections != null) "${a.activeConnections}/${a.maxConnections} connections in use" else null,
+                                    a.expires?.let { "expires " + java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK).format(java.util.Date(it)) },
+                                    a.formats.takeIf { it.isNotEmpty() }?.let { "formats: " + it.joinToString(", ") },
+                                )
+                                T(parts.joinToString("  ·  "), size = 11.sp, color = if (!a.active || a.full) Color(0xFFFFB4A8) else G.TextDim)
+                            }
                         }
                         T(if (i == 0) "Primary" else "Backup ${i}", size = 11.sp, color = G.TextFaint)
                     }

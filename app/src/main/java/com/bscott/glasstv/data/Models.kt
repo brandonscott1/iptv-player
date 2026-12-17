@@ -123,6 +123,25 @@ data class SeriesDetail(
     val seasons: Map<Int, List<Episode>>,
 )
 
+/** Xtream account details as the provider reports them. */
+data class AccountInfo(
+    val status: String,
+    val expires: Long?,
+    val activeConnections: Int?,
+    val maxConnections: Int?,
+    val formats: List<String>,
+) {
+    val active: Boolean get() = status.equals("Active", ignoreCase = true)
+    val full: Boolean get() = activeConnections != null && maxConnections != null && maxConnections > 0 && activeConnections >= maxConnections
+
+    /** Keeps the chosen live format if the account allows it, otherwise the one it does allow. */
+    fun liveFormat(preferred: String): String {
+        val p = preferred.ifBlank { "ts" }
+        if (formats.isEmpty() || p in formats) return p
+        return listOf("ts", "m3u8").firstOrNull { it in formats } ?: p
+    }
+}
+
 /** Saved playback position for films/episodes (drives Continue Watching and watched ticks). */
 data class WatchProgress(
     val key: String,

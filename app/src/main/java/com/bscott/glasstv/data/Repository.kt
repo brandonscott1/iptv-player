@@ -30,6 +30,8 @@ data class Catalogue(
     val series: List<SeriesItem> = emptyList(),
     val seriesCategories: List<String> = emptyList(),
     val epgLoading: Boolean = false,
+    /** Xtream account details by provider id (status, connections, formats). */
+    val accounts: Map<String, AccountInfo> = emptyMap(),
     /** Channel key → programmes sorted by start time. */
     val epg: Map<String, List<Programme>> = emptyMap(),
 ) {
@@ -130,6 +132,7 @@ class Repository(private val context: Context) {
         _catalogue.update { it.copy(loading = true, status = "Loading channels…", errors = emptyList()) }
 
         val errors = ArrayList<String>()
+        val accounts = HashMap<String, AccountInfo>()
         val liveByProvider = ArrayList<Pair<ProviderConfig, List<RawChannel>>>()
         val allMovies = ArrayList<VodItem>()
         val allSeries = ArrayList<SeriesItem>()
@@ -140,6 +143,11 @@ class Repository(private val context: Context) {
                 when (cfg.type) {
                     ProviderType.XTREAM -> {
                         val x = XtreamClient(cfg, cache)
+                        runCatching { x.accountInfo() }.getOrNull()?.let { info ->
+                            accounts[cfg.id] = info
+                            x.liveFormat = info.liveFormat(cfg.liveFormat)
+                            if (!info.active) errors.add("${cfg.name}: account is ${info.status}")
+                        }
                         liveByProvider.add(cfg to x.liveChannels(force))
                         runCatching { allMovies.addAll(x.movies(force)) }
                             .onFailure { errors.add("${cfg.name}: films unavailable (${it.message})") }
@@ -178,6 +186,7 @@ class Repository(private val context: Context) {
             series = series,
             seriesCategories = series.mapNotNull { it.category }.distinct(),
             epgLoading = true,
+            accounts = accounts,
             epg = if (old.channels.isNotEmpty()) old.epg else emptyMap(),
         )
         enrichInBackground(_catalogue.value)
