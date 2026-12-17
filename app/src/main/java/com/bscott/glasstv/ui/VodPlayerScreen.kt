@@ -1,6 +1,23 @@
 package com.bscott.glasstv.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.media3.common.TrackSelectionOverride
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -99,19 +116,31 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             delay(500)
         }
     }
-    LaunchedEffect(overlay, overlayTick, playing) {
-        if (overlay && playing) { delay(4_500); overlay = false }
-    }
+
+    var seekLabel by remember { mutableStateOf<String?>(null) }
+    var seekTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(seekTick) { if (seekLabel != null) { delay(900); seekLabel = null } }
+    var buttonsFocused by remember { mutableStateOf(false) }
+    var trackMenu by remember { mutableStateOf<Int?>(null) } // C.TRACK_TYPE_AUDIO / C.TRACK_TYPE_TEXT
 
     fun poke() { overlay = true; overlayTick++ }
     fun seekBy(ms: Long) {
         val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: Long.MAX_VALUE
         exo.seekTo((exo.currentPosition + ms).coerceIn(0L, maxOf(0L, dur - 1_000)))
+        position = exo.currentPosition
+        seekLabel = if (ms > 0) "+${ms / 1000}s" else "−${-ms / 1000}s"; seekTick++
         poke()
     }
 
     val fr = remember { FocusRequester() }
+    val buttonsFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { requestFocusSafely(fr) }
+    // Buttons keep the overlay up while you're on them.
+    LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, trackMenu) {
+        if (overlay && playing && !buttonsFocused && trackMenu == null) { delay(4_500); overlay = false }
+    }
+    val title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(req.title)
+    val logo = GlassApp.repo.tmdb.collectAsState().value[req.refKey]?.logo
 
     Box(
         Modifier
@@ -119,6 +148,10 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             .background(Color.Black)
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (buttonsFocused) {
+                    // On the button row: Up goes back to scrubbing, everything else is normal navigation.
+                    return@onKeyEvent if (e.key == Key.DirectionUp) { requestFocusSafely(fr); poke(); true } else { poke(); false }
+                }
                 when (e.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar -> {
                         if (session?.status == PlayerController.Status.FAILED) playback.retry()
@@ -129,7 +162,11 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                     Key.MediaPause -> { exo.pause(); poke(); true }
                     Key.DirectionLeft, Key.MediaRewind -> { seekBy(-10_000); true }
                     Key.DirectionRight, Key.MediaFastForward -> { seekBy(30_000); true }
-                    Key.DirectionUp, Key.DirectionDown, Key.Menu -> { poke(); true }
+                    Key.DirectionDown -> {
+                        if (overlay) requestFocusSafely(buttonsFr)
+                        poke(); true
+                    }
+                    Key.DirectionUp, Key.Menu -> { poke(); true }
                     else -> false
                 }
             }
@@ -140,7 +177,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
 
         when (session?.status) {
             PlayerController.Status.LOADING -> Box(Modifier.align(Alignment.Center).glass(corner = 18.dp, tint = G.GlassStrong).padding(horizontal = 18.dp, vertical = 10.dp)) {
-                T("Loading… (${session?.current?.providerName ?: ""})", size = 13.sp, color = G.TextDim)
+                T("Loading…", size = 13.sp, color = G.TextDim)
             }
             PlayerController.Status.FAILED -> Column(Modifier.align(Alignment.Center).glass(corner = 18.dp, tint = G.GlassStrong).padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 T("This title won't play right now", size = 18.sp, weight = FontWeight.SemiBold)
@@ -150,34 +187,117 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             else -> Unit
         }
 
-        AnimatedVisibility(visible = overlay, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-            Column(
-                Modifier
-                    .padding(horizontal = 54.dp, vertical = 50.dp)
-                    .fillMaxWidth()
-                    .glass(corner = 16.dp, tint = G.GlassStrong)
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        T(req.title, size = 20.sp, weight = FontWeight.SemiBold)
-                        if (req.subtitle.isNotBlank()) T(req.subtitle, size = 12.sp, color = G.TextDim)
+        // Paused: a quiet glass play symbol in the middle (tvOS style).
+        AnimatedVisibility(
+            visible = !playing && session?.status != PlayerController.Status.FAILED && session?.status != PlayerController.Status.LOADING,
+            enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center),
+        ) {
+            Box(Modifier.size(76.dp).clip(CircleShape).glass(corner = 38.dp, tint = Color(0x55000000)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Paused", tint = Color.White, modifier = Modifier.size(40.dp))
+            }
+        }
+
+        AnimatedVisibility(visible = overlay, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0xDD000000))))) {
+                Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 60.dp, top = 120.dp, bottom = 34.dp)) {
+                    if (req.subtitle.isNotBlank()) T(req.subtitle, size = 13.sp, weight = FontWeight.SemiBold, color = Color(0xCCFFFFFF), shadow = ArtShadow)
+                    Spacer(Modifier.height(4.dp))
+                    if (logo != null) {
+                        coil.compose.AsyncImage(
+                            model = logo, contentDescription = title, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            alignment = Alignment.CenterStart, modifier = Modifier.height(54.dp).widthIn(max = 340.dp),
+                        )
+                    } else {
+                        T(title, size = 30.sp, weight = FontWeight.Bold, shadow = ArtShadow, maxLines = 1)
                     }
-                    Pill(if (playing) "Playing" else "Paused", size = 11.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Scrubber(position, duration, seekLabel)
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.onFocusChanged { buttonsFocused = it.hasFocus },
+                        ) {
+                            PillButton("Audio", Icons.Filled.GraphicEq, { trackMenu = C.TRACK_TYPE_AUDIO }, focusRequester = buttonsFr, height = 34.dp)
+                            PillButton("Subtitles", Icons.Filled.ClosedCaption, { trackMenu = C.TRACK_TYPE_TEXT }, height = 34.dp)
+                            PillButton("Start over", Icons.Filled.Replay, { exo.seekTo(0); exo.play(); poke() }, height = 34.dp)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (duration > 0) {
+                            val endsAt = System.currentTimeMillis() + (duration - position).coerceAtLeast(0)
+                            T("Ends at " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).format(java.util.Date(endsAt)), size = 12.sp, color = G.TextDim)
+                        }
+                    }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(clockTime(position), size = 12.sp, color = G.TextDim)
-                    Spacer(Modifier.width(10.dp))
-                    ProgressLine(if (duration > 0) position.toFloat() / duration else 0f, Modifier.weight(1f), height = 4.dp)
-                    Spacer(Modifier.width(10.dp))
-                    T(if (duration > 0) clockTime(duration) else "--:--", size = 12.sp, color = G.TextDim)
-                }
-                Spacer(Modifier.height(6.dp))
-                T("OK play/pause   ←  −10s   →  +30s", size = 11.sp, color = G.TextFaint)
             }
         }
     }
+
+    trackMenu?.let { type ->
+        val options = trackOptions(exo, type)
+        OptionsDialog(
+            title = if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitles",
+            subtitle = if (options.size <= (if (type == C.TRACK_TYPE_TEXT) 1 else 0)) "This title doesn't offer any others." else null,
+            options = options.map { (label, apply) -> MenuOption(label, null) { apply(); trackMenu = null; poke() } },
+            onDismiss = { trackMenu = null; requestFocusSafely(buttonsFr) },
+        )
+    }
+}
+
+/** tvOS-style progress: thin bar, elapsed time riding under the playhead, time left on the right. */
+@Composable
+private fun Scrubber(position: Long, duration: Long, seekLabel: String?) {
+    val frac = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val w = maxWidth
+        Column {
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth()) {
+                val label = clockTime(position)
+                val x = (w * frac - 24.dp).coerceIn(0.dp, (w - 150.dp).coerceAtLeast(0.dp))
+                Row(Modifier.offset(x = x), verticalAlignment = Alignment.CenterVertically) {
+                    T(label, size = 12.sp, weight = FontWeight.SemiBold)
+                    if (seekLabel != null) { Spacer(Modifier.width(8.dp)); T(seekLabel, size = 12.sp, color = G.TextDim) }
+                }
+                T(if (duration > 0) "−" + clockTime(duration - position) else "--:--", size = 12.sp, color = G.TextDim, modifier = Modifier.align(Alignment.CenterEnd))
+            }
+        }
+    }
+}
+
+/** Audio or subtitle choices from the stream itself (label, apply). */
+private fun trackOptions(exo: androidx.media3.exoplayer.ExoPlayer, type: Int): List<Pair<String, () -> Unit>> {
+    val out = ArrayList<Pair<String, () -> Unit>>()
+    if (type == C.TRACK_TYPE_TEXT) {
+        out.add("Off" to {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        })
+    }
+    for (g in exo.currentTracks.groups) {
+        if (g.type != type) continue
+        for (i in 0 until g.length) {
+            if (!g.isTrackSupported(i)) continue
+            val f = g.getTrackFormat(i)
+            val lang = f.language?.let { java.util.Locale(it).displayLanguage.takeIf { d -> d.isNotBlank() && d != it } ?: it.uppercase() }
+            val extra = when {
+                type == C.TRACK_TYPE_AUDIO && f.channelCount >= 6 -> "5.1"
+                type == C.TRACK_TYPE_AUDIO && f.channelCount == 2 -> "Stereo"
+                else -> null
+            }
+            val label = listOfNotNull(f.label ?: lang ?: "Track ${out.size + 1}", extra).joinToString(" · ") + if (g.isTrackSelected(i)) "  ✓" else ""
+            val override = TrackSelectionOverride(g.mediaTrackGroup, i)
+            out.add(label to {
+                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(type, false)
+                    .setOverrideForType(override)
+                    .build()
+            })
+        }
+    }
+    return out
 }
 
 private fun clockTime(ms: Long): String {

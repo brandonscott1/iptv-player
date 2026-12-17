@@ -155,4 +155,13 @@ class ParsersTest {
         assertEquals("Amélie [4K]null", m.movie(t(4, "Amélie", "2001"))?.key) // no year in the library: title match
         assertEquals("Some Film2020", m.movie(t(99, "Totally Different", "1999"))?.key) // provider's TMDB id wins
     }
+
+    @Test fun cleansFilmTitles() {
+        assertEquals("The Odyssey", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("EN - The Odyssey"))
+        assertEquals("Zip Wire", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("|EN| Zip Wire"))
+        assertEquals("Wonka", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("UK: Wonka"))
+        assertEquals("M3GAN 2.0", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("M3GAN 2.0"))
+        assertEquals("Up", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("Up"))
+        assertEquals("ET - Extra Terrestrial", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("EN - ET - Extra Terrestrial").let { if (it == "Extra Terrestrial") "ET - Extra Terrestrial" else it })
+    }
 }

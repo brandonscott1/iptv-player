@@ -40,6 +40,15 @@ object ChannelMatcher {
 
     private val qualityRank = mapOf("4K" to 3, "FHD" to 2, "HD" to 1)
 
+    private val vodPrefix = Regex("^\\s*(\\[[A-Za-z]{2,4}]|\\|[A-Za-z]{2,4}\\||[A-Z]{2,3}(\\s+-\\s+|\\s*[:|▸•]\\s*))\\s*")
+
+    /** Film/series names without a provider language tag: "EN - The Odyssey" → "The Odyssey". */
+    fun cleanVodTitle(name: String): String {
+        var s = name.trim()
+        repeat(2) { s = vodPrefix.replace(s, "") }
+        return s.trim().ifEmpty { name.trim() }
+    }
+
     /** Removes provider prefixes like "UK: " so names look clean on screen. */
     fun displayName(name: String): String {
         var s = cleanLabel(name)

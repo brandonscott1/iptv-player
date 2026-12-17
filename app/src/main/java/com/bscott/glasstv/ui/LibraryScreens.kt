@@ -1,5 +1,8 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import com.bscott.glasstv.data.TmdbRow
 import kotlinx.coroutines.withContext
@@ -318,10 +321,13 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     val genre = detail?.genre?.split(',')?.firstOrNull()?.trim() ?: item.category ?: tmdb?.genres?.firstOrNull()
     val resumable = progress != null && !progress.watched && progress.positionMs > 0
 
+    val detailList = rememberLazyListState()
+    val detailScope = rememberCoroutineScope()
     FrostedBackdrop(wide ?: posterImg, scrims = if (posterOnly) posterOnlyScrims else detailScrims) {
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = detailList) {
             item(key = "hero") {
-                Box(Modifier.fillMaxWidth().height(410.dp)) {
+                // Whenever Play/Resume is focused, show the whole hero (title included), not just the button.
+                Box(Modifier.fillMaxWidth().height(410.dp).onFocusChanged { if (it.hasFocus) detailScope.launch { detailList.animateScrollToItem(0) } }) {
                     if (posterOnly) {
                         // Only a portrait poster: show it as a card on the right rather than stretched.
                         AsyncImage(
@@ -370,7 +376,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                 }
             }
             if (similar.isNotEmpty()) shelf("similar", "More like this") {
-                items(similar, key = { it.key }) { m -> PosterTile(m.poster, m.name, m.year) { nav.go(Route.Film(m.key)) } }
+                items(similar, key = { it.key }) { m -> PosterTile(tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), m.name, m.year) { nav.go(Route.Film(m.key)) } }
             }
             item(key = "about") {
                 Column(Modifier.padding(horizontal = G.SafeH).padding(top = 8.dp, bottom = G.SafeV)) {

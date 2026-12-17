@@ -136,7 +136,7 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                     VodItem(
                         key = ChannelMatcher.vodKey(rawName, year),
                         providerId = cfg.id,
-                        name = rawName.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").ifEmpty { "Film $id" },
+                        name = ChannelMatcher.cleanVodTitle(rawName.replace(Regex("""\s*\(\d{4}\)\s*$"""), "")).ifEmpty { "Film $id" },
                         poster = m["stream_icon"]?.takeIf { it.startsWith("http") },
                         category = m["category_id"]?.let { cats[it] },
                         rating = m["rating"]?.takeIf { it.isNotBlank() && it != "0" },
@@ -165,7 +165,7 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                     SeriesItem(
                         key = "s:" + ChannelMatcher.normalize(name.replace(Regex("""\(\d{4}\)"""), "")),
                         providerId = cfg.id,
-                        name = name.replace(Regex("""\s*\(\d{4}\)\s*$"""), ""),
+                        name = ChannelMatcher.cleanVodTitle(name.replace(Regex("""\s*\(\d{4}\)\s*$"""), "")),
                         cover = m["cover"]?.takeIf { it.startsWith("http") },
                         backdrop = m["backdrop_path"]?.takeIf { it.startsWith("http") },
                         plot = m["plot"]?.takeIf { it.isNotBlank() },

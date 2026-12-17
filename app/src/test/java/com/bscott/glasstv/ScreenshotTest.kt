@@ -378,5 +378,12 @@ class ScreenshotTest {
         FilmsScreen(n)
     }
 
+    @Test fun s16_filmPlayer() = shot("16-film-player") {
+        com.bscott.glasstv.ui.VodPlayerScreen(
+            nav(Route.Films),
+            com.bscott.glasstv.ui.PlayRequest("m:sintel", "movie", "EN - Sintel", "2010 · Fantasy", null, emptyList(), "sintel"),
+        )
+    }
+
     @Test fun s14_languages() = shot("14-languages") { com.bscott.glasstv.ui.LanguagesScreen(nav(Route.Languages)) }
 }
