@@ -219,7 +219,7 @@ class PlayerController(context: Context) {
         val src = s.current
         if (src == null) {
             _session.value = s.copy(status = Status.FAILED)
-            com.bscott.glasstv.data.Diag.log("Playback", "${s.title}: every source failed (${s.lastError ?: reason})")
+            com.bscott.glasstv.data.Diag.log("Playback", "${s.title}: every source failed (${s.lastError ?: "no response"})")
             player.stop()
             return
         }

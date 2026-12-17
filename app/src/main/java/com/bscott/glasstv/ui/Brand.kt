@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bscott.glasstv.R
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -45,8 +46,8 @@ fun HaloSplash(animate: Boolean = true) {
     LaunchedEffect(Unit) {
         if (animate) {
             kotlinx.coroutines.coroutineScope {
-                kotlinx.coroutines.launch { appear.animateTo(1f, tween(750, easing = FastOutSlowInEasing)) }
-                kotlinx.coroutines.launch { turn.animateTo(0f, tween(1_400, easing = FastOutSlowInEasing)) }
+                launch { appear.animateTo(1f, tween(750, easing = FastOutSlowInEasing)) }
+                launch { turn.animateTo(0f, tween(1_400, easing = FastOutSlowInEasing)) }
             }
         }
     }
