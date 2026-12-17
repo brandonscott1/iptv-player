@@ -1,5 +1,7 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.animation.core.animateFloatAsState
@@ -120,6 +122,14 @@ fun HomeScreen(nav: Navigator) {
     }
 
     val listState = rememberLazyListState()
+    var heroFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(heroFocused) {
+        if (heroFocused) {
+            delay(120)
+            listState.animateScrollToItem(0)
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) listState.scrollToItem(0)
+        }
+    }
     val scrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80
     val dim by animateFloatAsState(if (scrolled) 0.55f else 0f, label = "dim")
 
@@ -130,6 +140,7 @@ fun HomeScreen(nav: Navigator) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             item(key = "hero") {
+                Box(Modifier.onFocusChanged { heroFocused = it.hasFocus }) {
                 HeroBlock(
                     nav = nav,
                     hero = hero,
@@ -140,6 +151,7 @@ fun HomeScreen(nav: Navigator) {
                     primaryFr = primaryFr,
                     onNext = { if (heroes.isNotEmpty()) heroIndex = (heroIndex + 1) % heroes.size },
                 )
+                }
             }
             if (continueList.isNotEmpty()) shelf("continue", "Continue Watching") {
                 items(continueList, key = { it.key }) { w ->

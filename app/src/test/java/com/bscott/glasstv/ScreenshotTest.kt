@@ -1,5 +1,7 @@
 package com.bscott.glasstv
 
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -310,6 +312,25 @@ class ScreenshotTest {
     @Test fun s07_filmDetail() = shot("07-film-detail") {
         val k = ChannelMatcher.vodKey("Sintel", "2010")
         FilmDetailScreen(nav(Route.Film(k)), k)
+    }
+
+    /** Down to "More like this", back Up to Play: the whole title must be visible again. */
+    @Test fun s07b_filmDetailBackUp() {
+        val k = ChannelMatcher.vodKey("Sintel", "2010")
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = G.Accent, background = G.Bg, surface = G.Bg)) {
+                Box(Modifier.fillMaxSize().background(G.Bg)) { FilmDetailScreen(nav(Route.Film(k)), k) }
+            }
+        }
+        repeat(3) { compose.waitForIdle(); Thread.sleep(400) }
+        compose.onNode(androidx.compose.ui.test.isFocused()).performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }
+        repeat(3) { compose.waitForIdle(); Thread.sleep(300) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNode(androidx.compose.ui.test.isFocused()).performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionUp) }
+        repeat(3) { compose.waitForIdle(); Thread.sleep(300) }
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/07b-film-detail-back-up.png")
     }
 
     @Test fun s08_seriesList() = shot("08-series") { SeriesListScreen(nav(Route.SeriesList)) }

@@ -322,12 +322,22 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     val resumable = progress != null && !progress.watched && progress.positionMs > 0
 
     val detailList = rememberLazyListState()
-    val detailScope = rememberCoroutineScope()
+    // Coming back up to Play: Android's own "bring into view" scroll only nudges the list far
+    // enough to show the button (and would cancel an immediate scroll of ours), so wait for it
+    // to start, then take over and show the whole hero, title included.
+    var heroFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(heroFocused) {
+        if (heroFocused) {
+            kotlinx.coroutines.delay(120)
+            detailList.animateScrollToItem(0)
+            if (detailList.firstVisibleItemIndex != 0 || detailList.firstVisibleItemScrollOffset != 0) detailList.scrollToItem(0)
+        }
+    }
     FrostedBackdrop(wide ?: posterImg, scrims = if (posterOnly) posterOnlyScrims else detailScrims) {
         LazyColumn(Modifier.fillMaxSize(), state = detailList) {
             item(key = "hero") {
                 // Whenever Play/Resume is focused, show the whole hero (title included), not just the button.
-                Box(Modifier.fillMaxWidth().height(410.dp).onFocusChanged { if (it.hasFocus) detailScope.launch { detailList.animateScrollToItem(0) } }) {
+                Box(Modifier.fillMaxWidth().height(410.dp).onFocusChanged { heroFocused = it.hasFocus }) {
                     if (posterOnly) {
                         // Only a portrait poster: show it as a card on the right rather than stretched.
                         AsyncImage(
