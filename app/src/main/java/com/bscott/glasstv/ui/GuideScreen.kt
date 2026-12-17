@@ -94,6 +94,14 @@ fun GuideScreen(nav: Navigator) {
         }
     }
 
+    val chipFr = remember { FocusRequester() }
+    var chipsFocused by remember { mutableStateOf(false) }
+    BackToTop(enabled = !chipsFocused && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+        listState.scrollToItem(0)
+        withFrameNanos { }
+        requestFocusSafely(chipFr)
+    }
+
     fun shift(dir: Int) {
         windowStart = (windowStart + dir * HALF_HOUR).coerceIn(minStart, maxStart)
     }
@@ -117,6 +125,8 @@ fun GuideScreen(nav: Navigator) {
             listOf("All", "Favourites") + cat.channelGroups.filter { it != "All" && it != "Favourites" },
             group,
             horizontalPadding = 0.dp,
+            selectedFocus = chipFr,
+            onFocusedChange = { chipsFocused = it },
         ) { group = it }
 
         if (channels.isEmpty()) {
@@ -154,7 +164,7 @@ fun GuideScreen(nav: Navigator) {
                 }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().pageKeys(rows = 6),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 8.dp, top = 2.dp),
                 ) {

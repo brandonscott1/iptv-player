@@ -37,18 +37,18 @@ data class Catalogue(
     /** Channel key → programmes sorted by start time. */
     val epg: Map<String, List<Programme>> = emptyMap(),
 ) {
-    val channelByKey: Map<String, Channel> by lazy { channels.associateBy { it.key } }
-    val movieByKey: Map<String, VodItem> by lazy { movies.associateBy { it.key } }
-    val seriesByKey: Map<String, SeriesItem> by lazy { series.associateBy { it.key } }
+    val channelByKey: Map<String, Channel> by lazy { IndexCache.get(channels, "byKey") { channels.associateBy { it.key } } }
+    val movieByKey: Map<String, VodItem> by lazy { IndexCache.get(movies, "byKey") { movies.associateBy { it.key } } }
+    val seriesByKey: Map<String, SeriesItem> by lazy { IndexCache.get(series, "byKey") { series.associateBy { it.key } } }
 
     // Lookups the screens need, built once in the background (see [warm]) so opening
     // a category or typing a search never walks 100k+ items on the UI thread.
-    val channelsByGroup: Map<String?, List<Channel>> by lazy { channels.groupBy { it.group } }
-    val moviesByCategory: Map<String?, List<VodItem>> by lazy { movies.groupBy { it.category } }
-    val seriesByCategory: Map<String?, List<SeriesItem>> by lazy { series.groupBy { it.category } }
-    val channelNames: Array<String> by lazy { Array(channels.size) { channels[it].name.lowercase() } }
-    val movieNames: Array<String> by lazy { Array(movies.size) { movies[it].name.lowercase() } }
-    val seriesNames: Array<String> by lazy { Array(series.size) { series[it].name.lowercase() } }
+    val channelsByGroup: Map<String?, List<Channel>> by lazy { IndexCache.get(channels, "byGroup") { channels.groupBy { it.group } } }
+    val moviesByCategory: Map<String?, List<VodItem>> by lazy { IndexCache.get(movies, "byGroup") { movies.groupBy { it.category } } }
+    val seriesByCategory: Map<String?, List<SeriesItem>> by lazy { IndexCache.get(series, "byGroup") { series.groupBy { it.category } } }
+    val channelNames: Array<String> by lazy { IndexCache.get(channels, "names") { Array(channels.size) { channels[it].name.lowercase() } } }
+    val movieNames: Array<String> by lazy { IndexCache.get(movies, "names") { Array(movies.size) { movies[it].name.lowercase() } } }
+    val seriesNames: Array<String> by lazy { IndexCache.get(series, "names") { Array(series.size) { series[it].name.lowercase() } } }
 
     /** Builds every lookup now (call off the main thread). */
     fun warm(): Catalogue {
@@ -126,21 +126,7 @@ class Repository(private val context: Context) {
 
     // ---------------------------------------------------------------- saved library
 
-    /** Everything needed to show the library instantly on the next launch. */
-    private class Snapshot(
-        val savedAt: Long,
-        val providersSig: String,
-        val channels: List<Channel>,
-        val channelGroups: List<String>,
-        val movies: List<VodItem>,
-        val movieCategories: List<String>,
-        val series: List<SeriesItem>,
-        val seriesCategories: List<String>,
-        val epg: Map<String, List<Programme>>,
-        val accounts: Map<String, AccountInfo>,
-    ) : java.io.Serializable
-
-    private val snapshotFile = File(context.filesDir, "library-v5.bin").also { listOf("library-v1.bin", "library-v2.bin", "library-v3.bin", "library-v4.bin").forEach { File(context.filesDir, it).delete() } }
+    private val snapshotFile = File(context.filesDir, "library-v6.bin").also { listOf("library-v1.bin", "library-v2.bin", "library-v3.bin", "library-v4.bin", "library-v5.bin").forEach { File(context.filesDir, it).delete() } }
 
     private fun providersSig(): String =
         store.providers.value.joinToString("|") { "${it.id}/${it.type}/${it.url}/${it.username}/${it.liveFormat}/${it.epgUrl}" }
@@ -174,7 +160,7 @@ class Repository(private val context: Context) {
 
     private fun readSnapshot(): Snapshot? = try {
         if (!snapshotFile.exists()) null
-        else java.io.ObjectInputStream(java.io.BufferedInputStream(snapshotFile.inputStream(), 256 * 1024)).use { it.readObject() as? Snapshot }
+        else java.io.DataInputStream(java.io.BufferedInputStream(snapshotFile.inputStream(), 256 * 1024)).use { SnapshotCodec.read(it) }
     } catch (e: Exception) {
         Log.w(TAG, "Saved library unreadable, reloading", e)
         snapshotFile.delete()
@@ -185,13 +171,13 @@ class Repository(private val context: Context) {
         if (c.channels.isEmpty() && c.movies.isEmpty()) return
         try {
             val tmp = File(snapshotFile.path + ".tmp")
-            java.io.ObjectOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 256 * 1024)).use {
-                it.writeObject(
+            java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 256 * 1024)).use {
+                SnapshotCodec.write(
+                    it,
                     Snapshot(
-                        System.currentTimeMillis(), providersSig(), ArrayList(c.channels), ArrayList(c.channelGroups),
-                        ArrayList(c.movies), ArrayList(c.movieCategories), ArrayList(c.series), ArrayList(c.seriesCategories),
-                        HashMap(c.epg), HashMap(c.accounts),
-                    )
+                        System.currentTimeMillis(), providersSig(), c.channels, c.channelGroups,
+                        c.movies, c.movieCategories, c.series, c.seriesCategories, c.epg, c.accounts,
+                    ),
                 )
             }
             if (!tmp.renameTo(snapshotFile)) { snapshotFile.delete(); tmp.renameTo(snapshotFile) }
@@ -372,6 +358,22 @@ class Repository(private val context: Context) {
      * When the full guide is missing for a channel, ask the Xtream provider for just that
      * channel's next few programmes (what other apps show in their channel lists).
      */
+    // Short-guide results arrive one channel at a time while you scroll; publishing each one
+    // copied the whole library and refreshed every screen. Collect them and publish together.
+    private val pendingShortEpg = java.util.concurrent.ConcurrentHashMap<String, List<Programme>>()
+    private var shortEpgFlush: Job? = null
+
+    private fun queueShortEpg(key: String, list: List<Programme>) {
+        pendingShortEpg[key] = list
+        if (shortEpgFlush?.isActive == true) return
+        shortEpgFlush = scope.launch {
+            kotlinx.coroutines.delay(500)
+            val batch = HashMap(pendingShortEpg)
+            batch.keys.forEach { pendingShortEpg.remove(it) }
+            if (batch.isNotEmpty()) _catalogue.update { it.copy(epg = it.epg + batch) }
+        }
+    }
+
     fun requestShortEpg(ch: Channel) {
         if (_catalogue.value.epg[ch.key]?.any { it.end > System.currentTimeMillis() } == true) return
         if (!shortEpgAsked.add(ch.key)) return
@@ -384,7 +386,7 @@ class Repository(private val context: Context) {
                     val id = Regex("""/live/[^/]+/[^/]+/(\d+)\.""").find(src.url)?.groupValues?.get(1) ?: continue
                     val list = runCatching { XtreamClient(cfg, cache).shortEpg(id) }.getOrNull().orEmpty()
                     if (list.isNotEmpty()) {
-                        _catalogue.update { it.copy(epg = it.epg + (ch.key to list)) }
+                        queueShortEpg(ch.key, list)
                         break
                     }
                 }
@@ -669,5 +671,27 @@ class Repository(private val context: Context) {
         private const val TAG = "Repository"
         /** Saved library older than this is refreshed quietly in the background. */
         private const val SNAPSHOT_REFRESH_MS = 8 * 60 * 60 * 1000L
+    }
+}
+
+/**
+ * Lookups built from the library's lists (by key, by category, lower-cased names for search),
+ * shared by every Catalogue copy that holds the same list. Copies are made for small changes
+ * (status text, a channel's guide), and rebuilding 200k-item indexes for each was wasteful.
+ */
+internal object IndexCache {
+    private class Entry(val source: Any, val tag: String, val value: Any)
+    private val entries = ArrayDeque<Entry>()
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> get(source: Any, tag: String, build: () -> T): T {
+        synchronized(this) { entries.firstOrNull { it.source === source && it.tag == tag }?.let { return it.value as T } }
+        val value = build() // outside the lock: big builds never block another thread's lookup
+        synchronized(this) {
+            entries.firstOrNull { it.source === source && it.tag == tag }?.let { return it.value as T }
+            entries.addFirst(Entry(source, tag, value))
+            while (entries.size > 24) entries.removeLast()
+        }
+        return value
     }
 }

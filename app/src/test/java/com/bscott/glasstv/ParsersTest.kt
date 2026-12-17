@@ -170,4 +170,27 @@ class ParsersTest {
         assertEquals("Spider-Man", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("Spider-Man"))
         assertEquals("ET - Extra Terrestrial", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("EN - ET - Extra Terrestrial").let { if (it == "Extra Terrestrial") "ET - Extra Terrestrial" else it })
     }
+
+    @Test fun savedLibraryRoundTrips() {
+        val src = com.bscott.glasstv.data.StreamSource("p1", "Provider 1", "http://x/live/a.ts", "VLC")
+        val ch = com.bscott.glasstv.data.Channel("bbc1", 1, "BBC One", null, "UK | General", listOf("bbc1.uk"), listOf(src, src), "HD", true)
+        val m = com.bscott.glasstv.data.VodItem("m1", "p1", "Dune", "http://p.jpg", "EN | Films", "8.1", "2021", 5L, "9", listOf(src), null, 438631, "Sand. Lots of it.")
+        val ep = com.bscott.glasstv.data.Episode("e1", 1, 2, "Pilot", null, null, "Plot", src)
+        val sx = com.bscott.glasstv.data.SeriesItem("s1", "p1", "Silo", null, null, null, "Sci-Fi", "2023", null, "EN | Series", 7L, "12", null, listOf(ep))
+        val snap = com.bscott.glasstv.data.Snapshot(
+            123L, "sig", listOf(ch), listOf("UK | General"), listOf(m), listOf("EN | Films"), listOf(sx), listOf("EN | Series"),
+            mapOf("bbc1" to listOf(com.bscott.glasstv.data.Programme(1L, 2L, "News", null))),
+            mapOf("p1" to com.bscott.glasstv.data.AccountInfo("Active", null, 0, 1, listOf("ts", "m3u8"), "http://s:80")),
+        )
+        val bytes = java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(bytes).use { com.bscott.glasstv.data.SnapshotCodec.write(it, snap) }
+        val back = com.bscott.glasstv.data.SnapshotCodec.read(java.io.DataInputStream(java.io.ByteArrayInputStream(bytes.toByteArray())))
+        assertEquals(snap.channels, back.channels)
+        assertEquals(snap.movies, back.movies)
+        assertEquals(snap.series, back.series)
+        assertEquals(snap.epg, back.epg)
+        assertEquals(snap.accounts, back.accounts)
+        assertEquals(snap.channelGroups + snap.movieCategories + snap.seriesCategories, back.channelGroups + back.movieCategories + back.seriesCategories)
+        assertEquals("sig", back.providersSig)
+    }
 }

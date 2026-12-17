@@ -79,6 +79,9 @@ class PlayerController(context: Context) {
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val notices: SharedFlow<String> = _notices
 
+    /** A short on-screen message (top-right), e.g. "Press Back again to exit". */
+    fun notify(message: String) { _notices.tryEmit(message) }
+
     private var stallJob: Job? = null
 
     /** The user agent that last worked for a provider (persisted by the app). */

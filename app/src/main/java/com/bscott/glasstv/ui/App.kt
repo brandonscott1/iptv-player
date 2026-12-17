@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -123,6 +124,14 @@ fun GlassTvApp() {
         Box(Modifier.fillMaxSize().background(G.Bg)) {
             BackHandler(enabled = nav.canGoBack) {
                 nav.back()?.let { holder.removeState(it) }
+            }
+            // On the first screen, Back once shows a hint; twice within 2.5s leaves the app.
+            val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+            var exitArmedAt by remember { mutableLongStateOf(0L) }
+            BackHandler(enabled = !nav.canGoBack) {
+                val t = System.currentTimeMillis()
+                if (t - exitArmedAt < 2_500) activity?.finish()
+                else { exitArmedAt = t; GlassApp.playback.notify("Press Back again to exit") }
             }
             val (id, route) = nav.top
             key(id) {

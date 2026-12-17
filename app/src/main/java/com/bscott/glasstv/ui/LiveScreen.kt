@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -344,6 +345,15 @@ private fun ChannelListPanel(
     val targetKey = channels.firstOrNull { it.key == currentKey }?.key ?: channels.firstOrNull()?.key
     val targetIndex = channels.indexOfFirst { it.key == targetKey }
 
+    val groupFr = remember { FocusRequester() }
+    var groupsFocused by remember { mutableStateOf(false) }
+    // Back while down the list: jump to the top (onto the category chips). Back again leaves.
+    BackToTop(enabled = !groupsFocused && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+        listState.scrollToItem(0)
+        withFrameNanos { }
+        requestFocusSafely(groupFr)
+    }
+
     LaunchedEffect(group, channels.size) {
         if (targetIndex >= 0) {
             listState.scrollToItem((targetIndex - 3).coerceAtLeast(0))
@@ -362,12 +372,14 @@ private fun ChannelListPanel(
         Column(Modifier.fillMaxHeight().width(470.dp).padding(start = G.SafeH - 6.dp, top = G.SafeV - 6.dp, bottom = G.SafeV - 10.dp)) {
             T("Live TV", size = 30.sp, weight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
             LazyRow(
+                modifier = Modifier.onFocusChanged { groupsFocused = it.hasFocus },
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
             ) {
                 items(groups, key = { it }) { g ->
                     val custom = g != ALL && g != FAVS
                     FocusCard(
+                        focusRequester = if (g == group) groupFr else null,
                         onClick = { onGroup(g) },
                         onLongClick = if (custom) ({ onGroupOptions(g) }) else null,
                         onMenu = if (custom) ({ onGroupOptions(g) }) else null,
@@ -391,7 +403,7 @@ private fun ChannelListPanel(
             }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).pageKeys(rows = 8),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
             ) {
@@ -409,7 +421,7 @@ private fun ChannelListPanel(
                     )
                 }
             }
-            T("OK  Watch     Hold OK  Options     →  Full screen", size = 11.sp, color = G.TextFaint, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
+            T("OK  Watch     Hold OK  Options     ⏪ ⏩  Page     Back  Top", size = 11.sp, color = G.TextFaint, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
         }
     }
 }
@@ -426,20 +438,22 @@ private fun ChannelRow(
     onClick: () -> Unit,
     onMenu: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(ch.key) { GlassApp.repo.requestShortEpg(ch) }
+    LaunchedEffect(ch.key) {
+        kotlinx.coroutines.delay(450) // rows scrolled straight past never ask the server
+        GlassApp.repo.requestShortEpg(ch)
+    }
     val (cur, next) = cat.nowNext(ch, now)
     FocusCard(
         onClick = onClick,
         onMenu = onMenu,
         onLongClick = onMenu,
         onFocus = onFocus,
-        onFocusChange = { focused = it },
         focusRequester = focusRequester,
         focusedScale = 1.03f,
         corner = 12.dp,
         tint = if (playing) Color(0x1FFFFFFF) else Color.Transparent,
-        modifier = Modifier.fillMaxWidth().height(if (focused) 60.dp else 46.dp),
+        // Same height whether focused or not: growing rows shoved the whole list on every press.
+        modifier = Modifier.fillMaxWidth().height(58.dp),
     ) { isFocused ->
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             T(ch.number.toString(), size = 13.sp, color = G.TextDim, weight = FontWeight.Medium, modifier = Modifier.width(34.dp))

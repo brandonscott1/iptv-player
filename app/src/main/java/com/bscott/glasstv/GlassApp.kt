@@ -33,6 +33,8 @@ class GlassApp : Application(), ImageLoaderFactory {
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.15).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(150L * 1024 * 1024).build() }
         .crossfade(false)
+        // Photos/artwork without transparency decode at half the memory (and faster) on the Fire Stick.
+        .allowRgb565(true)
         .respectCacheHeaders(false)
         .build()
 

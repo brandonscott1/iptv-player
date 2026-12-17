@@ -237,9 +237,11 @@ fun FocusCard(
         spring(dampingRatio = 1f, stiffness = 520f), // no overshoot: a bounce on every move makes rows look shaky
         label = "focusScale",
     )
-    val shine = remember { Animatable(-1f) }
-    LaunchedEffect(focused) {
-        if (focused && style != FocusStyle.Lift) {
+    // Posters/wide cards (Lift) have no sheen: don't create its animator or effect for them —
+    // a grid composes hundreds of these while scrolling.
+    val shine = if (style != FocusStyle.Lift) remember { Animatable(-1f) } else null
+    if (shine != null) LaunchedEffect(focused) {
+        if (focused) {
             // A light sweep across the glass/artwork as it takes focus (once, not looping).
             shine.snapTo(-0.7f)
             shine.animateTo(1.7f, tween(700))
@@ -251,7 +253,6 @@ fun FocusCard(
         modifier
             .graphicsLayer {
                 scaleX = scale; scaleY = scale
-                cameraDistance = 16f * density
             }
             .drawBehind {
                 if (focused) {
@@ -282,7 +283,7 @@ fun FocusCard(
             .then(if (tint.alpha > 0f && tint.alpha < 0.99f && !(focused && style == FocusStyle.Pill)) Modifier.glassEdges(corner, if (focused) 1.3f else 0.8f) else Modifier)
             .drawWithContent {
                 drawContent()
-                if (focused && shine.value < 1.6f && style != FocusStyle.Lift && bg.luminance() < 0.8f) {
+                if (shine != null && focused && shine.value < 1.6f && bg.luminance() < 0.8f) {
                     val w = size.width
                     val x = shine.value * w
                     drawRect(

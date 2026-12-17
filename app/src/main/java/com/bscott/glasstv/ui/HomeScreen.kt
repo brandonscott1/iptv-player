@@ -160,6 +160,12 @@ fun HomeScreen(nav: Navigator) {
 
     val primaryFr = remember { FocusRequester() }
     LaunchedEffect(hero != null) { withFrameNanos { }; requestFocusSafely(primaryFr) }
+    // Back from further down Home: straight back to the top (Watch now). From there, Back exits.
+    BackToTop(enabled = !heroFocused) {
+        listState.scrollToItem(0)
+        withFrameNanos { }
+        requestFocusSafely(primaryFr)
+    }
 
     FrostedBackdrop(hero?.backdrop, scrims = homeScrims) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))

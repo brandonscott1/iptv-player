@@ -119,7 +119,17 @@ fun PosterGridScreen(
         }
     }
     val gridState = rememberLazyGridState()
+    val discoverState = rememberLazyListState()
     val restoreFr = remember { FocusRequester() }
+    val chipFr = remember { FocusRequester() }
+    var chipsFocused by remember { mutableStateOf(false) }
+    // Back from anywhere down the grid/rows: back to the top and onto the category chips.
+    BackToTop(enabled = !chipsFocused) {
+        if (category == DISCOVER) discoverState.scrollToItem(0) else gridState.scrollToItem(0)
+        lastIndex = 0
+        withFrameNanos { }
+        requestFocusSafely(chipFr)
+    }
     LaunchedEffect(shown.size, category) {
         if (category != DISCOVER && shown.isNotEmpty()) {
             val idx = lastIndex.coerceIn(0, shown.lastIndex)
@@ -134,9 +144,13 @@ fun PosterGridScreen(
         Spacer(Modifier.height(4.dp))
         val chips = (if (rows.isNotEmpty()) listOf(DISCOVER) else emptyList()) + (if (myListKeys.isNotEmpty()) listOf(MY_LIST) else emptyList()) +
             "All" + categories.filter { it != "All" && it != DISCOVER && it != MY_LIST }
-        CategoryChips(chips, category, onLongPress = { if (it != "All" && it != DISCOVER && it != MY_LIST) hideAsk = it }) { category = it; lastIndex = 0 }
+        CategoryChips(
+            chips, category,
+            onLongPress = { if (it != "All" && it != DISCOVER && it != MY_LIST) hideAsk = it },
+            selectedFocus = chipFr, onFocusedChange = { chipsFocused = it },
+        ) { category = it; lastIndex = 0 }
         if (category == DISCOVER) {
-            DiscoverRows(rows) { onOpenKey(it) }
+            DiscoverRows(rows, discoverState) { onOpenKey(it) }
             return@Column
         }
         if (shown.isEmpty()) {
@@ -148,7 +162,7 @@ fun PosterGridScreen(
             contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 16.dp, bottom = G.SafeV),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().pageKeys(rows = 3),
         ) {
             itemsIndexed(shown, key = { _, e -> e.key }) { i, e ->
                 PosterCard(
@@ -180,9 +194,12 @@ fun CategoryChips(
     selected: String,
     horizontalPadding: Dp = G.SafeH,
     onLongPress: ((String) -> Unit)? = null,
+    selectedFocus: FocusRequester? = null,
+    onFocusedChange: ((Boolean) -> Unit)? = null,
     onSelect: (String) -> Unit,
 ) {
     LazyRow(
+        modifier = if (onFocusedChange != null) Modifier.onFocusChanged { onFocusedChange(it.hasFocus) } else Modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 10.dp),
     ) {
@@ -191,6 +208,7 @@ fun CategoryChips(
                 onClick = { onSelect(c) },
                 onLongClick = onLongPress?.let { f -> { f(c) } },
                 onMenu = onLongPress?.let { f -> { f(c) } },
+                focusRequester = if (c == selected) selectedFocus else null,
                 corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp),
             ) {
                 Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -599,10 +617,9 @@ private fun EpisodeCard(ep: Episode, p: WatchProgress?, extra: TmdbEpisode?, fal
 
 /** Films/Series → Discover: TMDB rows (trending, popular, genres) of titles you have. */
 @Composable
-private fun DiscoverRows(rows: List<TmdbRow>, onOpen: (String) -> Unit) {
+private fun DiscoverRows(rows: List<TmdbRow>, listState: androidx.compose.foundation.lazy.LazyListState, onOpen: (String) -> Unit) {
     var focusedRow by rememberSaveable { mutableIntStateOf(0) }
     var focusedItem by rememberSaveable { mutableIntStateOf(0) }
-    val listState = rememberLazyListState()
     val fr = remember { FocusRequester() }
     LaunchedEffect(rows.isNotEmpty()) {
         if (rows.isEmpty()) return@LaunchedEffect
