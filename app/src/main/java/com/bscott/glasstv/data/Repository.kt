@@ -544,6 +544,29 @@ class Repository(private val context: Context) {
     private val artPending = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<TmdbArt?>>()
     private val artGate = kotlinx.coroutines.sync.Semaphore(4)
 
+    private val titledCache = java.util.concurrent.ConcurrentHashMap<String, TitledArt>()
+    private val titledPending = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<TitledArt?>>()
+
+    fun knownTitledArt(tv: Boolean, id: Int): TitledArt? = titledCache[(if (tv) "t" else "m") + id]
+
+    /** English titled backdrop (or plain backdrop + logo) for a row card; looked up once, cached 2 weeks on disk. */
+    suspend fun titledArt(tv: Boolean, id: Int): TitledArt? {
+        val k = (if (tv) "t" else "m") + id
+        titledCache[k]?.let { return it }
+        val client = tmdbClient() ?: return null
+        val job = titledPending.getOrPut(k) {
+            scope.async {
+                try {
+                    artGate.withPermit {
+                        runCatching { client.titledArt(tv, id) }.onFailure { Log.w(TAG, "TMDB images $k", it) }.getOrNull()
+                            ?.also { titledCache[k] = it }
+                    }
+                } finally { titledPending.remove(k) }
+            }
+        }
+        return job.await()
+    }
+
     /** TMDB artwork already known for a title (no network), or null. */
     fun knownArt(key: String): TmdbArt? =
         artCache[key] ?: tmdbRows.value.art[key] ?: _tmdb.value[key]?.let { TmdbArt(it.poster, it.backdrop) }

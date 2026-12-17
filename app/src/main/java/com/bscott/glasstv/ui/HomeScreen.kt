@@ -150,8 +150,9 @@ fun HomeScreen(nav: Navigator) {
             homeRows.forEach { row ->
                 shelf("tmdb-${row.id}", row.title) {
                     items(row.items, key = { it.key }) { it ->
+                        val art = rememberCardArt(it)
                         WideCard(
-                            image = it.backdrop ?: it.poster, title = it.title,
+                            image = art.image, logo = art.logo, title = it.title,
                             subtitle = listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "),
                         ) { nav.go(if (it.tv) Route.SeriesInfo(it.key) else Route.Film(it.key)) }
                     }
@@ -315,6 +316,7 @@ fun WideCard(
     width: Dp = 208.dp,
     focusRequester: FocusRequester? = null,
     onFocus: () -> Unit = {},
+    logo: String? = null,
     onClick: () -> Unit,
 ) {
     Column(Modifier.width(width)) {
@@ -323,6 +325,14 @@ fun WideCard(
                 T(title, size = 13.sp, color = G.TextFaint, maxLines = 2, modifier = Modifier.padding(10.dp))
             }
             AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (logo != null) {
+                // Plain backdrop: lay the English title logo over it so the card still names the film.
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0x99000000), Color.Transparent), endX = Float.POSITIVE_INFINITY)))
+                AsyncImage(
+                    model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth(0.55f).fillMaxHeight(0.42f),
+                )
+            }
             if (progress != null) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(34.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
                 ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp), height = 4.dp, color = Color.White)

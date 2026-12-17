@@ -60,6 +60,29 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         return out
     }
 
+    /**
+     * Card artwork that names the title: TMDB's English backdrop (the one with the title on it),
+     * or failing that the plain backdrop plus the English title logo to lay over it. One request.
+     */
+    fun titledArt(tv: Boolean, id: Int): TitledArt {
+        val d = get(if (tv) "/tv/$id/images" else "/movie/$id/images", mapOf("include_image_language" to "en,null"))
+        fun best(a: org.json.JSONArray?, lang: String?): JSONObject? {
+            if (a == null) return null
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .filter { if (lang == null) it.isNull("iso_639_1") || it.optString("iso_639_1").isBlank() else it.optString("iso_639_1") == lang }
+                .maxWithOrNull(compareBy<JSONObject>({ it.optDouble("vote_average", 0.0) }, { it.optInt("vote_count", 0) }))
+        }
+        val titled = best(d.optJSONArray("backdrops"), "en")?.str("file_path")
+        val plain = best(d.optJSONArray("backdrops"), null)?.str("file_path")
+        val logos = d.optJSONArray("logos")
+        val logo = (best(logos, "en"))?.str("file_path")
+        return TitledArt(
+            titledBackdrop = titled?.let { IMG + "w780" + it },
+            plainBackdrop = plain?.let { IMG + "w780" + it },
+            logo = logo?.let { IMG + "w300" + it },
+        )
+    }
+
     /** TMDB's genre names for films or series (id → name). */
     fun genres(tv: Boolean): List<Pair<Int, String>> {
         val a = get(if (tv) "/genre/tv/list" else "/genre/movie/list", maxAgeMs = 30L * 24 * 60 * 60 * 1000).optJSONArray("genres") ?: return emptyList()

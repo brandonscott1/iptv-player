@@ -594,8 +594,9 @@ private fun DiscoverRows(rows: List<TmdbRow>, onOpen: (String) -> Unit) {
                         contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 14.dp, bottom = 10.dp),
                     ) {
                         itemsIndexed(row.items, key = { _, it -> it.key }) { i, it ->
+                            val art = rememberCardArt(it)
                             WideCard(
-                                image = it.backdrop ?: it.poster,
+                                image = art.image, logo = art.logo,
                                 title = it.title,
                                 subtitle = listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "),
                                 focusRequester = if (r == focusedRow.coerceIn(0, rows.lastIndex) && i == focusedItem.coerceIn(0, row.items.lastIndex)) fr else null,

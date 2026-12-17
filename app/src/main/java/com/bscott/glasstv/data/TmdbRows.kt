@@ -27,6 +27,7 @@ data class TmdbRowDef(
 data class TmdbRowItem(
     val key: String,
     val tv: Boolean,
+    val tmdbId: Int,
     val title: String,
     val year: String?,
     val rating: String?,
@@ -35,6 +36,9 @@ data class TmdbRowItem(
 )
 
 data class TmdbRow(val id: String, val title: String, val tv: Boolean, val items: List<TmdbRowItem>)
+
+/** Backdrop with the title on it, or a plain backdrop and a logo to overlay. */
+data class TitledArt(val titledBackdrop: String?, val plainBackdrop: String?, val logo: String?)
 
 /** TMDB artwork for a library title. */
 data class TmdbArt(val poster: String?, val backdrop: String?)
@@ -141,7 +145,7 @@ fun buildTmdbRows(lists: TmdbLists, matcher: LibraryMatcher, minItems: Int = 4, 
             }
             art.putIfAbsent(key, TmdbArt(t.poster, t.backdrop))
             if (!seen.add(key) || items.size >= maxItems) continue
-            items.add(TmdbRowItem(key, def.tv, t.title.ifBlank { name }, t.year ?: year, t.rating, t.poster, t.backdrop))
+            items.add(TmdbRowItem(key, def.tv, t.id, t.title.ifBlank { name }, t.year ?: year, t.rating, t.poster, t.backdrop))
         }
         if (items.size >= minItems) (if (def.tv) series else films).add(TmdbRow(def.id, def.title, def.tv, items))
     }
