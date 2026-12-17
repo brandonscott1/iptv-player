@@ -1,5 +1,7 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+
 import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.runtime.mutableLongStateOf
@@ -96,7 +98,12 @@ class Navigator(initial: List<Route>) {
     }
 
     /** Opens the app for a profile: Home, plus Live TV on top if that's its start screen. */
+    /** Bumped each time a profile is opened from the picker: shows the Halo start-up screen. */
+    var profileEntries by mutableIntStateOf(0)
+        private set
+
     fun enterProfile(profile: Profile) {
+        profileEntries++
         stack.clear()
         stack.addAll(startRoutes(profile).map { nextId++ to it })
     }
@@ -161,9 +168,19 @@ fun GlassTvApp() {
             }
             // Top-right, under the clock: clear of the Live TV list and tab bar.
             NoticeHost(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV + 34.dp, end = G.SafeH).widthIn(max = 460.dp))
-            // Start-up screen while the saved library opens behind it.
-            var splash by rememberSaveable { mutableStateOf(!com.bscott.glasstv.PreviewMode.enabled) }
-            LaunchedEffect(Unit) { if (splash) { delay(1_400); splash = false } }
+            // Start-up screen only when a profile is opened from the picker: it stays while the
+            // library loads behind it (at least long enough for the ring, at most 8s).
+            var splash by remember { mutableStateOf(false) }
+            LaunchedEffect(nav.profileEntries) {
+                if (nav.profileEntries == 0 || com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+                splash = true
+                delay(1_100)
+                var waited = 0
+                while (waited < 6_900 && repo.catalogue.value.let { it.loading || (it.channels.isEmpty() && it.movies.isEmpty() && it.series.isEmpty() && it.errors.isEmpty()) }) {
+                    delay(100); waited += 100
+                }
+                splash = false
+            }
             AnimatedVisibility(visible = splash, enter = fadeIn(initialAlpha = 1f), exit = fadeOut(androidx.compose.animation.core.tween(450))) { HaloSplash() }
         }
     }
