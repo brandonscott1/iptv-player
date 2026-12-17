@@ -303,6 +303,7 @@ fun SettingsScreen(nav: Navigator) {
         if (providers.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             FieldRow("Stream test", "Check why channels or films won't play") { nav.go(Route.StreamTest) }
+            FieldRow("Diagnostics", "Device, providers and recent problems") { nav.go(Route.Diagnostics) }
         }
 
         // Playback (this profile): autoplay and the remembered languages.

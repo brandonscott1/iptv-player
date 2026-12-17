@@ -149,6 +149,7 @@ class PlayerController(context: Context) {
                 val detail = describe(error, httpEx)
                 Log.w(TAG, "Stream failed: $detail")
                 _session.value = _session.value?.copy(lastError = detail)
+                com.bscott.glasstv.data.Diag.log("Playback", "${_session.value?.title ?: ""} · ${_session.value?.current?.providerName ?: ""}: $detail")
                 val s = _session.value
                 val busy = http != null && http in setOf(429, 458, 509)
                 // Refused (not missing, not busy): try the same stream as a different player app first.
@@ -218,6 +219,7 @@ class PlayerController(context: Context) {
         val src = s.current
         if (src == null) {
             _session.value = s.copy(status = Status.FAILED)
+            com.bscott.glasstv.data.Diag.log("Playback", "${s.title}: every source failed (${s.lastError ?: reason})")
             player.stop()
             return
         }
@@ -265,6 +267,7 @@ class PlayerController(context: Context) {
             val from = s.sources[s.index].providerName
             val to = s.sources[nextIndex].providerName
             _notices.tryEmit(if (from == to) "Stream unavailable ($reason) – trying another $to stream" else "$from unavailable ($reason) – switched to $to")
+            com.bscott.glasstv.data.Diag.log("Failover", "${s.title}: $from $reason → $to")
             start(s.copy(index = nextIndex, status = Status.LOADING, sameRetries = 0, uaIndex = 0), position)
         } else if (s.round < MAX_ROUNDS) {
             // Every provider failed: wait a moment and go round once more (brief outages recover).

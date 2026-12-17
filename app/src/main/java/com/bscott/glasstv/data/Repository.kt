@@ -199,6 +199,7 @@ class Repository(private val context: Context) {
         else java.io.DataInputStream(java.io.BufferedInputStream(snapshotFile.inputStream(), 256 * 1024)).use { SnapshotCodec.read(it) }
     } catch (e: Exception) {
         Log.w(TAG, "Saved library unreadable, reloading", e)
+        Diag.log("Library", "Saved library unreadable, reloading (${e.message})")
         snapshotFile.delete()
         null
     }
@@ -288,6 +289,7 @@ class Repository(private val context: Context) {
             } catch (e: Exception) {
                 Log.w(TAG, "Provider ${cfg.name} failed", e)
                 errors.add("${cfg.name}: ${e.message ?: "could not load"}")
+                Diag.log("Library", "${cfg.name}: ${e.message ?: "could not load"}")
             }
         }
 
@@ -427,6 +429,7 @@ class Repository(private val context: Context) {
             byChannel[ch.key] = list.sortedBy { it.start }.distinctBy { it.start }
         }
         _catalogue.update { it.copy(epg = byChannel, epgLoading = false, status = "", errors = it.errors + epgNotes) }
+        epgNotes.forEach { Diag.log("Guide", it) }
         saveSnapshot(_catalogue.value)
     }
 

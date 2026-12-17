@@ -19,7 +19,16 @@ class GlassApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.bscott.glasstv.data.Diag.init(this)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                com.bscott.glasstv.data.Diag.log("Crash", "${e.javaClass.simpleName}: ${e.message} · " + e.stackTrace.take(4).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" })
+            }
+            previous?.uncaughtException(t, e)
+        }
         repository = Repository(this)
+        com.bscott.glasstv.data.Diag.secrets = { repository.store.providers.value.flatMap { listOf(it.username.trim(), it.password.trim()) } }
         player = PlayerController(this)
         player.savedUserAgent = { repository.store.workingUserAgent(it) }
         player.rewriteUrl = { id, url -> repository.rewriteStreamUrl(id, url) }

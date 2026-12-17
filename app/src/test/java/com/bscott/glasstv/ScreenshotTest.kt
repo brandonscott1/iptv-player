@@ -408,4 +408,11 @@ class ScreenshotTest {
     }
 
     @Test fun s14_languages() = shot("14-languages") { com.bscott.glasstv.ui.LanguagesScreen(nav(Route.Languages)) }
+
+    @Test fun s17_splash() = shot("17-splash") { com.bscott.glasstv.ui.HaloSplash(animate = false) }
+
+    @Test fun s18_diagnostics() = shot("18-diagnostics") {
+        com.bscott.glasstv.data.Diag.log("Playback", "Sintel · Demo: HTTP 404 at http://h.example/movie/user/pass/1.mp4?username=a&password=b")
+        com.bscott.glasstv.ui.DiagnosticsScreen(nav(Route.Settings))
+    }
 }

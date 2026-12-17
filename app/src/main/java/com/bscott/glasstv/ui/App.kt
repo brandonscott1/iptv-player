@@ -1,5 +1,7 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -47,6 +49,7 @@ sealed interface Route {
     data object Hidden : Route
     data object Languages : Route
     data object StreamTest : Route
+    data object Diagnostics : Route
     data class ProfileEdit(val id: String?) : Route
 }
 
@@ -151,12 +154,17 @@ fun GlassTvApp() {
                         Route.Hidden -> HiddenScreen(nav)
                         Route.Languages -> LanguagesScreen(nav)
                         Route.StreamTest -> StreamTestScreen(nav)
+                        Route.Diagnostics -> DiagnosticsScreen(nav)
                         is Route.ProfileEdit -> ProfileEditScreen(nav, route.id)
                     }
                 }
             }
             // Top-right, under the clock: clear of the Live TV list and tab bar.
             NoticeHost(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV + 34.dp, end = G.SafeH).widthIn(max = 460.dp))
+            // Start-up screen while the saved library opens behind it.
+            var splash by rememberSaveable { mutableStateOf(!com.bscott.glasstv.PreviewMode.enabled) }
+            LaunchedEffect(Unit) { if (splash) { delay(1_400); splash = false } }
+            AnimatedVisibility(visible = splash, enter = fadeIn(initialAlpha = 1f), exit = fadeOut(androidx.compose.animation.core.tween(450))) { HaloSplash() }
         }
     }
 }}
