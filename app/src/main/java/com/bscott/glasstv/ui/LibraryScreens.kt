@@ -185,7 +185,7 @@ fun CategoryChips(
             ) {
                 Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (c == selected) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(G.Spectrum))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(G.Accent))
                         Spacer(Modifier.width(6.dp))
                     }
                     T(com.bscott.glasstv.data.ChannelMatcher.cleanLabel(c), size = 12.sp)
@@ -525,7 +525,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                             FocusCard(onClick = { season = s }, corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp)) {
                                 Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (s == season) {
-                                        Box(Modifier.size(6.dp).clip(CircleShape).background(G.Spectrum))
+                                        Box(Modifier.size(6.dp).clip(CircleShape).background(G.Accent))
                                         Spacer(Modifier.width(6.dp))
                                     }
                                     T("Season $s", size = 12.sp)

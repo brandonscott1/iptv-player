@@ -231,7 +231,7 @@ private fun ProfileTile(
             FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 60.dp, style = FocusStyle.Lift, tint = Color.Transparent, focusedScale = 1f, onFocusChange = { focused = it }) {
                 Box {
                     art()
-                    if (focused) Box(Modifier.matchParentSize().border(3.dp, G.SpectrumRing, CircleShape))
+                    if (focused) Box(Modifier.matchParentSize().border(3.dp, Color.White, CircleShape))
                 }
             }
             if (badge != null) {
@@ -471,7 +471,7 @@ private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) {
     FocusCard(onClick = onClick, corner = 16.dp, focusedScale = 1.06f, modifier = Modifier.height(32.dp)) {
         Row(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(G.Spectrum))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(G.Accent))
                 Spacer(Modifier.width(7.dp))
             }
             T(label, size = 13.sp)
