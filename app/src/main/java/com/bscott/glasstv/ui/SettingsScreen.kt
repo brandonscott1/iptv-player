@@ -453,7 +453,7 @@ private fun ChoiceChip(label: String, selected: Boolean, focusRequester: FocusRe
     FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 16.dp, focusedScale = 1.06f, modifier = Modifier.height(32.dp)) {
         Row(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(G.Accent))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(G.Spectrum))
                 Spacer(Modifier.width(7.dp))
             }
             T(label, size = 13.sp)

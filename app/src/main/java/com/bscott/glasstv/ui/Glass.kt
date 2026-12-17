@@ -98,6 +98,12 @@ object G {
     val Accent = Color(0xFF4C8DFF)
     val Live = Color(0xFFFF4B4B)
     val Track = Color(0x33FFFFFF)
+    /** The rainbow rim from the Halo logo: violet → blue → cyan → green → yellow → pink. */
+    val SpectrumColors = listOf(
+        Color(0xFF8B5CF6), Color(0xFF3B82F6), Color(0xFF22D3EE), Color(0xFF34D399), Color(0xFFFACC15), Color(0xFFFB7185),
+    )
+    val Spectrum: Brush = Brush.horizontalGradient(SpectrumColors)
+    val SpectrumRing: Brush = Brush.sweepGradient(SpectrumColors + SpectrumColors.first())
 
     val SafeH = 56.dp
     val SafeV = 48.dp
@@ -396,6 +402,8 @@ val ArtShadow = Shadow(Color(0xB3000000), Offset(0f, 2f), blurRadius = 14f)
 fun initials(name: String): String =
     name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "TV" }
 
+/** Progress in the Halo spectrum (the logo's rainbow rim); [color] is kept for call sites but unused. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, height: Dp = 3.dp, color: Color = G.Accent) {
     val track = if (LocalOnLight.current) Color(0x26000000) else G.Track
@@ -405,7 +413,7 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, height: Dp = 3.
                 .fillMaxHeight()
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .clip(RoundedCornerShape(height))
-                .background(color)
+                .background(G.Spectrum)
         )
     }
 }

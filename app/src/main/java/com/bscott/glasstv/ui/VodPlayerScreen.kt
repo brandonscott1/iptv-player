@@ -279,7 +279,7 @@ private fun Scrubber(position: Long, duration: Long, seekLabel: String?) {
         val w = maxWidth
         Column {
             Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
-                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(G.Spectrum))
             }
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth()) {
