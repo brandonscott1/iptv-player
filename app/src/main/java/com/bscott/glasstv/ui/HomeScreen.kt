@@ -96,6 +96,17 @@ fun HomeScreen(nav: Navigator) {
 
     val tmdb by repo.tmdb.collectAsState()
     val continueList = remember(progress) { repo.store.continueWatching() }
+    val myList by repo.store.myList.collectAsState()
+    // My List entries that are still in the (visible) library: (id, film?, series?).
+    val myListItems = remember(myList, cat.movies, cat.series) {
+        myList.mapNotNull { id ->
+            when {
+                id.startsWith("f:") -> cat.movieByKey[id.removePrefix("f:")]?.let { Triple(id, it, null) }
+                id.startsWith("s:") -> cat.seriesByKey[id.removePrefix("s:")]?.let { Triple(id, null, it) }
+                else -> null
+            }
+        }
+    }
     val rows by repo.tmdbRows.collectAsState()
     val heroes: List<Hero> = remember(cat.series, cat.movies, continueList, tmdb, rows) { buildHeroes(nav, cat, continueList, tmdb, rows) }
     // Logos, plots and full-size backdrops for the trending titles shown in the hero.
@@ -165,6 +176,12 @@ fun HomeScreen(nav: Navigator) {
                     primaryFr = primaryFr,
                     onNext = { if (heroes.isNotEmpty()) heroIndex = (heroIndex + 1) % heroes.size },
                 )
+                }
+            }
+            if (myListItems.isNotEmpty()) shelf("mylist", "My List") {
+                items(myListItems, key = { it.first }) { (id, film, show) ->
+                    if (film != null) PosterTile(tmdbPoster(film.key, false, film.tmdbId, film.name, film.year, film.poster), film.name, film.year) { nav.go(Route.Film(film.key)) }
+                    else if (show != null) PosterTile(tmdbPoster(show.key, true, show.tmdbId, show.name, show.year, show.cover), show.name, show.year) { nav.go(Route.SeriesInfo(show.key)) }
                 }
             }
             if (continueList.isNotEmpty()) shelf("continue", "Continue Watching") {

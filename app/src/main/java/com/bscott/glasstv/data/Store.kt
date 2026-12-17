@@ -86,6 +86,7 @@ class Store(private val context: Context) {
         _favourites = MutableStateFlow(readFavourites())
         _progress = MutableStateFlow(readProgress())
         _hidden = MutableStateFlow(readHidden())
+        _myList = MutableStateFlow(readMyList())
     }
 
     /** Optional TMDB key entered on the TV; overrides the one built into the APK. */
@@ -123,6 +124,7 @@ class Store(private val context: Context) {
         _favourites.value = readFavourites()
         _progress.value = readProgress()
         _hidden.value = readHidden()
+        _myList.value = readMyList()
         global.edit().putString("activeProfile", p.id).apply()
     }
 
@@ -246,6 +248,25 @@ class Store(private val context: Context) {
         } catch (e: Exception) { emptyList() }
     }
 
+    // ---------------------------------------------------------------- My List (per profile)
+
+    /** Films and series saved for later, newest first: entries are [myListFilm]/[myListSeries] ids. */
+    private val _myList: MutableStateFlow<List<String>>
+    val myList: StateFlow<List<String>> get() = _myList
+
+    private fun readMyList(): List<String> = prefs.getString("myList", "").orEmpty().split('\n').filter { it.isNotBlank() }
+
+    fun inMyList(id: String): Boolean = id in _myList.value
+
+    /** Adds (to the front) or removes; returns true when it's now in the list. */
+    fun toggleMyList(id: String): Boolean {
+        val now = _myList.value.toMutableList()
+        val added = if (now.remove(id)) false else { now.add(0, id); true }
+        prefs.edit().putString("myList", now.joinToString("\n")).apply()
+        _myList.value = now
+        return added
+    }
+
     // ---------------------------------------------------------------- favourites (per profile)
 
     private fun readFavourites(): Set<String> = prefs.getStringSet("favourites", emptySet())!!.toSet()
@@ -347,3 +368,6 @@ class Store(private val context: Context) {
         const val AVATAR_COLOURS = 6
     }
 }
+
+fun myListFilm(key: String) = "f:$key"
+fun myListSeries(key: String) = "s:$key"

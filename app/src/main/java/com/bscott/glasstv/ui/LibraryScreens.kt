@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +81,7 @@ data class PosterEntry(
 )
 
 const val DISCOVER = "Discover"
+const val MY_LIST = "My List"
 
 /** Grid entries plus a per-category index, built off the main thread. */
 class PosterData(val all: List<PosterEntry>, val byCategory: Map<String?, List<PosterEntry>>) {
@@ -98,6 +100,7 @@ fun PosterGridScreen(
     tab: Tab,
     kind: String,
     onOpenKey: (String) -> Unit,
+    myListKeys: List<String> = emptyList(),
     onOpen: (PosterEntry) -> Unit,
 ) {
     var hideAsk by remember { mutableStateOf<String?>(null) }
@@ -105,9 +108,15 @@ fun PosterGridScreen(
     var lastIndex by rememberSaveable { mutableIntStateOf(0) }
     // A remembered category may since have been hidden or removed by the provider.
     if (category == DISCOVER && rows.isEmpty() && !loading) category = "All"
-    if (category != "All" && category != DISCOVER && categories.isNotEmpty() && category !in categories) category = "All"
+    if (category == MY_LIST && myListKeys.isEmpty()) category = "All"
+    if (category != "All" && category != DISCOVER && category != MY_LIST && categories.isNotEmpty() && category !in categories) category = "All"
     val shown = remember(entries, category) {
-        when (category) { "All" -> entries; DISCOVER -> emptyList(); else -> byCategory[category].orEmpty() }
+        when (category) {
+            "All" -> entries
+            DISCOVER -> emptyList()
+            MY_LIST -> { val byKey = entries.associateBy { it.key }; myListKeys.mapNotNull { byKey[it] } }
+            else -> byCategory[category].orEmpty()
+        }
     }
     val gridState = rememberLazyGridState()
     val restoreFr = remember { FocusRequester() }
@@ -123,8 +132,9 @@ fun PosterGridScreen(
     Column(Modifier.fillMaxSize().background(G.Bg).padding(top = G.SafeV - 12.dp)) {
         TabBar(tab, nav, Modifier.padding(horizontal = G.SafeH))
         Spacer(Modifier.height(4.dp))
-        val chips = (if (rows.isNotEmpty()) listOf(DISCOVER) else emptyList()) + "All" + categories.filter { it != "All" && it != DISCOVER }
-        CategoryChips(chips, category, onLongPress = { if (it != "All" && it != DISCOVER) hideAsk = it }) { category = it; lastIndex = 0 }
+        val chips = (if (rows.isNotEmpty()) listOf(DISCOVER) else emptyList()) + (if (myListKeys.isNotEmpty()) listOf(MY_LIST) else emptyList()) +
+            "All" + categories.filter { it != "All" && it != DISCOVER && it != MY_LIST }
+        CategoryChips(chips, category, onLongPress = { if (it != "All" && it != DISCOVER && it != MY_LIST) hideAsk = it }) { category = it; lastIndex = 0 }
         if (category == DISCOVER) {
             DiscoverRows(rows) { onOpenKey(it) }
             return@Column
@@ -228,7 +238,8 @@ fun FilmsScreen(nav: Navigator) {
         }
     }
     val rows by GlassApp.repo.tmdbRows.collectAsState()
-    PosterGridScreen("Films", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.movieCategories, rows.films, cat.loading || data == null, nav, Tab.Films, Hidden.FILMS, { nav.go(Route.Film(it)) }) { nav.go(Route.Film(it.key)) }
+    PosterGridScreen("Films", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.movieCategories, rows.films, cat.loading || data == null, nav, Tab.Films, Hidden.FILMS, { nav.go(Route.Film(it)) },
+        GlassApp.repo.store.myList.collectAsState().value.filter { it.startsWith("f:") }.map { it.removePrefix("f:") }) { nav.go(Route.Film(it.key)) }
 }
 
 @Composable
@@ -240,7 +251,8 @@ fun SeriesListScreen(nav: Navigator) {
         }
     }
     val rows by GlassApp.repo.tmdbRows.collectAsState()
-    PosterGridScreen("Series", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.seriesCategories, rows.series, cat.loading || data == null, nav, Tab.Series, Hidden.SERIES, { nav.go(Route.SeriesInfo(it)) }) { nav.go(Route.SeriesInfo(it.key)) }
+    PosterGridScreen("Series", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.seriesCategories, rows.series, cat.loading || data == null, nav, Tab.Series, Hidden.SERIES, { nav.go(Route.SeriesInfo(it)) },
+        GlassApp.repo.store.myList.collectAsState().value.filter { it.startsWith("s:") }.map { it.removePrefix("s:") }) { nav.go(Route.SeriesInfo(it.key)) }
 }
 
 // ---------------------------------------------------------------- shared detail layout
@@ -375,6 +387,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                                 Icons.Filled.PlayArrow, { play(false) }, focusRequester = playFr,
                             )
                             if (resumable) PillButton("Start over", Icons.Filled.Replay, { play(true) })
+                            MyListButton(com.bscott.glasstv.data.myListFilm(item.key), pill = true)
                             if (resumable) {
                                 Spacer(Modifier.width(6.dp))
                                 ProgressLine(progress!!.fraction, Modifier.width(110.dp), height = 4.dp, color = Color.White)
@@ -513,6 +526,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                             { play(ep, if (resuming) prog!!.positionMs else 0L) },
                             resumeFr,
                         )
+                        MyListButton(com.bscott.glasstv.data.myListSeries(key), pill = false)
                     }
                 }
             }
@@ -630,4 +644,17 @@ private fun DiscoverRows(rows: List<TmdbRow>, onOpen: (String) -> Unit) {
             }
         }
     }
+}
+
+
+/** "My List" / "In My List" toggle for film and series pages. */
+@Composable
+private fun MyListButton(id: String, pill: Boolean) {
+    val store = GlassApp.repo.store
+    val list by store.myList.collectAsState()
+    val inList = id in list
+    val label = if (inList) "In My List" else "My List"
+    val icon = if (inList) Icons.Filled.Check else Icons.Filled.Add
+    if (pill) PillButton(label, icon, { store.toggleMyList(id) })
+    else ActionButton(label, icon, { store.toggleMyList(id) })
 }
