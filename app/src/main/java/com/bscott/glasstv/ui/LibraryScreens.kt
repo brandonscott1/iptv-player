@@ -120,7 +120,7 @@ fun PosterGridScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(G.Bg).padding(top = G.SafeV - 12.dp)) {
+    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(top = G.SafeV - 12.dp)) {
         TabBar(tab, nav, Modifier.padding(horizontal = G.SafeH))
         Spacer(Modifier.height(4.dp))
         val chips = (if (rows.isNotEmpty()) listOf(DISCOVER) else emptyList()) + "All" + categories.filter { it != "All" && it != DISCOVER }
@@ -185,7 +185,7 @@ fun CategoryChips(
             ) {
                 Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (c == selected) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(G.Spectrum))
+                        Box(Modifier.size(6.dp).clip(CircleShape).iridescent())
                         Spacer(Modifier.width(6.dp))
                     }
                     T(com.bscott.glasstv.data.ChannelMatcher.cleanLabel(c), size = 12.sp)
@@ -246,10 +246,10 @@ fun SeriesListScreen(nav: Navigator) {
 // ---------------------------------------------------------------- shared detail layout
 
 private val detailScrims = listOf(
-    Brush.horizontalGradient(0f to Color(0xEB0B0D12), 0.35f to Color(0xA60B0D12), 0.62f to Color(0x330B0D12), 1f to Color.Transparent),
-    Brush.verticalGradient(0f to Color(0x4D0B0D12), 0.25f to Color.Transparent, 0.55f to Color(0x4D0B0D12), 0.78f to Color(0xF20B0D12), 1f to G.Bg),
+    Brush.horizontalGradient(0f to Color(0xEB15295A), 0.35f to Color(0xA615295A), 0.62f to Color(0x3315295A), 1f to Color.Transparent),
+    Brush.verticalGradient(0f to Color(0x4D15295A), 0.25f to Color.Transparent, 0.55f to Color(0x4D15295A), 0.78f to Color(0xF215295A), 1f to G.Bg),
 )
-private val posterOnlyScrims = detailScrims + androidx.compose.ui.graphics.SolidColor(Color(0xB30B0D12))
+private val posterOnlyScrims = detailScrims + androidx.compose.ui.graphics.SolidColor(Color(0xB315295A))
 
 @Composable
 fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, focusRequester: FocusRequester? = null, modifier: Modifier = Modifier) {
@@ -525,7 +525,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                             FocusCard(onClick = { season = s }, corner = 14.dp, focusedScale = 1.06f, modifier = Modifier.height(28.dp)) {
                                 Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (s == season) {
-                                        Box(Modifier.size(6.dp).clip(CircleShape).background(G.Spectrum))
+                                        Box(Modifier.size(6.dp).clip(CircleShape).iridescent())
                                         Spacer(Modifier.width(6.dp))
                                     }
                                     T("Season $s", size = 12.sp)
@@ -560,7 +560,7 @@ private fun EpisodeCard(ep: Episode, p: WatchProgress?, extra: TmdbEpisode?, fal
         AsyncImage(model = ep.image ?: extra?.still ?: fallbackImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Color(0xB30B0D12))
+                .background(Color(0xB315295A))
                 .padding(horizontal = 9.dp, vertical = 6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

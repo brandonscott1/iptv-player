@@ -107,7 +107,7 @@ fun GuideScreen(nav: Navigator) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = 52.dp).padding(top = G.SafeV - 12.dp, bottom = G.SafeV)) {
+    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(horizontal = 52.dp).padding(top = G.SafeV - 12.dp, bottom = G.SafeV)) {
         TabBar(Tab.Guide, nav)
         Spacer(Modifier.height(14.dp))
 

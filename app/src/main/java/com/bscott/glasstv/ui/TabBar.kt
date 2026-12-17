@@ -40,7 +40,7 @@ fun TabBar(current: Tab?, nav: Navigator, modifier: Modifier = Modifier, focusRe
     Box(modifier.fillMaxWidth().height(40.dp)) {
         HaloWordmark(height = 18.dp, modifier = Modifier.align(Alignment.CenterStart), color = Color(0xF2FFFFFF))
         Row(
-            Modifier.align(Alignment.Center).glass(corner = 20.dp, tint = Color(0x40121826)).padding(3.dp),
+            Modifier.align(Alignment.Center).glass(corner = 20.dp, tint = Color(0x400E1E44)).padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Tab.entries.forEach { t ->

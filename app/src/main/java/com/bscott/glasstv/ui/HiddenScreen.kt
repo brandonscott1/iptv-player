@@ -55,7 +55,7 @@ fun OptionsDialog(title: String, subtitle: String? = null, options: List<MenuOpt
     Dialog(onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalFrost provides null) {
             Column(
-                Modifier.width(400.dp).glass(corner = 22.dp, tint = Color(0xFF121722)).padding(20.dp),
+                Modifier.width(400.dp).glass(corner = 22.dp, tint = Color(0xF2142A55)).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 T(title, size = 18.sp, weight = FontWeight.SemiBold, maxLines = 2)
@@ -106,7 +106,7 @@ fun HiddenScreen(nav: Navigator) {
     val tabFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(tabFr) }
 
-    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH).padding(top = G.SafeV, bottom = G.SafeV - 12.dp)) {
+    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(horizontal = G.SafeH).padding(top = G.SafeV, bottom = G.SafeV - 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Hidden channels & categories", size = 26.sp, weight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))

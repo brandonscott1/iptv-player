@@ -79,8 +79,8 @@ private data class Hero(
 )
 
 private val homeScrims = listOf(
-    Brush.horizontalGradient(0f to Color(0xEB0B0D12), 0.32f to Color(0xA60B0D12), 0.58f to Color(0x330B0D12), 1f to Color.Transparent),
-    Brush.verticalGradient(0f to Color(0x4D0B0D12), 0.22f to Color.Transparent, 0.55f to Color(0x330B0D12), 0.78f to Color(0xE60B0D12), 1f to G.Bg),
+    Brush.horizontalGradient(0f to Color(0xEB15295A), 0.32f to Color(0xA615295A), 0.58f to Color(0x3315295A), 1f to Color.Transparent),
+    Brush.verticalGradient(0f to Color(0x4D15295A), 0.22f to Color.Transparent, 0.55f to Color(0x3315295A), 0.78f to Color(0xE615295A), 1f to G.Bg),
 )
 
 @Composable
@@ -429,7 +429,7 @@ fun ArtCard(
 ) {
     FocusCard(onClick = onClick, style = FocusStyle.Lift, tint = G.Chip, modifier = Modifier.width(width).height(height)) {
         AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color(0x4D0B0D12), 1f to Color(0xE60B0D12))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color(0x4D15295A), 1f to Color(0xE615295A))))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
             T(title, size = 12.sp, weight = FontWeight.SemiBold, maxLines = 2)
             if (meta.isNotBlank()) T(meta, size = 10.sp, color = G.TextDim)

@@ -81,12 +81,18 @@ import java.util.Locale
  * so mockup pixels ÷ 2 = dp (e.g. 96px overscan = 48dp, 22px text = 11sp).
  */
 object G {
-    val Bg = Color(0xFF0B0D12)
+    /** Deep version of the profile screen's daylight blue (solid fallback; screens paint [BgBrush]). */
+    val Bg = Color(0xFF15295A)
+    /** App background: the profile picker's gradient, deepened so white text stays easy to read. */
+    val BgBrush: Brush = Brush.linearGradient(
+        listOf(Color(0xFF55597E), Color(0xFF2E4B83), Color(0xFF1E3B70), Color(0xFF15295A)),
+        start = Offset(0f, 0f), end = Offset(1900f, 1100f),
+    )
     /** Liquid glass: mostly clear (the blurred artwork does the work), just enough shade for text. */
-    val Glass = Color(0x4D121826)          // ~30% tint
+    val Glass = Color(0x4D0E1E44)          // ~30% navy tint
     val GlassStrong = Color(0xD90C1017)    // panels over live video
     val GlassFocused = Color(0xCC1F2633)
-    val Chip = Color(0xFF181C24)
+    val Chip = Color(0xFF233A66)
     /** Resting fill for focusable text cells: barely-there frosted white. */
     val Cell = Color(0x17FFFFFF)
     val Edge = Color(0x24FFFFFF)
@@ -103,7 +109,11 @@ object G {
         Color(0xFF8B5CF6), Color(0xFF3B82F6), Color(0xFF22D3EE), Color(0xFF34D399), Color(0xFFFACC15), Color(0xFFFB7185),
     )
     val Spectrum: Brush = Brush.horizontalGradient(SpectrumColors)
-    val SpectrumRing: Brush = Brush.sweepGradient(SpectrumColors + SpectrumColors.first())
+    /** The same hues washed towards white: an iridescent sheen rather than a rainbow. */
+    val Pearl = SpectrumColors.map { androidx.compose.ui.graphics.lerp(it, Color.White, 0.6f) }
+    val Sheen: Brush = Brush.horizontalGradient(Pearl.map { it.copy(alpha = 0.55f) })
+    /** Focus ring: white glass with a soft iridescent shimmer as it goes round. */
+    val SpectrumRing: Brush = Brush.sweepGradient((Pearl + Pearl.first()).map { androidx.compose.ui.graphics.lerp(it, Color.White, 0.35f) })
 
     val SafeH = 56.dp
     val SafeV = 48.dp
@@ -413,7 +423,7 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, height: Dp = 3.
                 .fillMaxHeight()
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .clip(RoundedCornerShape(height))
-                .background(G.Spectrum)
+                .iridescent()
         )
     }
 }
@@ -472,4 +482,15 @@ fun formatMsLeft(positionMs: Long, durationMs: Long): String {
 
 fun requestFocusSafely(fr: FocusRequester) {
     runCatching { fr.requestFocus() }
+}
+
+/**
+ * Iridescent glass fill (progress, selection dots): frosted white, a faint pearl sheen across
+ * it and a fine spectrum line along the bottom edge, like the rim on the Halo logo.
+ */
+fun Modifier.iridescent(): Modifier = this.drawBehind {
+    drawRect(Color.White.copy(alpha = 0.86f))
+    drawRect(G.Sheen)
+    val rim = (size.height * 0.28f).coerceIn(0.75f, 1.5.dp.toPx())
+    drawRect(G.Spectrum, topLeft = Offset(0f, size.height - rim), size = Size(size.width, rim), alpha = 0.85f)
 }

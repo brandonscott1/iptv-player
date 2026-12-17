@@ -75,7 +75,7 @@ fun LanguagesScreen(nav: Navigator) {
     val firstFr = remember { FocusRequester() }
     LaunchedEffect(stats != null) { withFrameNanos { }; requestFocusSafely(firstFr) }
 
-    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH).padding(top = G.SafeV, bottom = G.SafeV - 12.dp)) {
+    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(horizontal = G.SafeH).padding(top = G.SafeV, bottom = G.SafeV - 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Languages", size = 26.sp, weight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))

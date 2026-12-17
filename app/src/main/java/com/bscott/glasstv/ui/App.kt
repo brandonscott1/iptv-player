@@ -120,7 +120,7 @@ fun GlassTvApp() {
     val holder = rememberSaveableStateHolder()
 
     MaterialTheme(colorScheme = darkColorScheme(primary = G.Accent, background = G.Bg, surface = G.Bg)) { CalmScrolling {
-        Box(Modifier.fillMaxSize().background(G.Bg)) {
+        Box(Modifier.fillMaxSize().background(G.BgBrush)) {
             BackHandler(enabled = nav.canGoBack) {
                 nav.back()?.let { holder.removeState(it) }
             }

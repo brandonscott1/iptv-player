@@ -66,7 +66,7 @@ fun SearchScreen(nav: Navigator) {
     val films = results.films
     val series = results.series
 
-    Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(G.BgBrush).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
         TabBar(Tab.Search, nav)
         Spacer(Modifier.height(12.dp))
         FocusCard(onClick = { typing = true }, focusRequester = boxFr, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().height(46.dp)) {

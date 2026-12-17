@@ -357,7 +357,7 @@ private fun ChannelListPanel(
         Modifier
             .fillMaxHeight()
             .width(560.dp)
-            .background(Brush.horizontalGradient(0f to Color(0xF50B0D12), 0.62f to Color(0xD90B0D12), 1f to Color.Transparent))
+            .background(Brush.horizontalGradient(0f to Color(0xF50E1E44), 0.62f to Color(0xD90E1E44), 1f to Color.Transparent))
     ) {
         Column(Modifier.fillMaxHeight().width(470.dp).padding(start = G.SafeH - 6.dp, top = G.SafeV - 6.dp, bottom = G.SafeV - 10.dp)) {
             T("Live TV", size = 30.sp, weight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
@@ -489,7 +489,7 @@ private fun ChannelBanner(
         Modifier
             .fillMaxWidth()
             .height(300.dp)
-            .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color(0x990B0D12), 1f to Color(0xF20B0D12)))
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color(0x990E1E44), 1f to Color(0xF20E1E44)))
     ) {
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = G.SafeH, vertical = G.SafeV - 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
