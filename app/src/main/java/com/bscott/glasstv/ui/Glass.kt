@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -81,7 +82,8 @@ import java.util.Locale
  */
 object G {
     val Bg = Color(0xFF0B0D12)
-    val Glass = Color(0x99101520)          // ~60% dark tint
+    /** Liquid glass: mostly clear (the blurred artwork does the work), just enough shade for text. */
+    val Glass = Color(0x4D121826)          // ~30% tint
     val GlassStrong = Color(0xD90C1017)    // panels over live video
     val GlassFocused = Color(0xCC1F2633)
     val Chip = Color(0xFF181C24)
@@ -107,8 +109,43 @@ fun Modifier.glass(corner: Dp = 14.dp, tint: Color = G.Glass): Modifier {
         .clip(shape)
         .frost()
         .background(tint)
-        .background(Brush.verticalGradient(listOf(Color(0x1FFFFFFF), Color(0x05FFFFFF), Color.Transparent)))
-        .border(1.dp, G.Rim, shape)
+        .glassEdges(corner)
+}
+
+/**
+ * The look of thick glass, drawn once per layout (no per-frame cost): a soft sheen on the
+ * upper half, a faint inner glow along the edges (light bending through the glass), and a
+ * thin rim that catches the light at the top-left and bottom-right like Apple's Liquid Glass.
+ */
+fun Modifier.glassEdges(corner: Dp, strength: Float = 1f): Modifier = this.drawWithCache {
+    val r = corner.toPx()
+    val sheen = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.16f * strength),
+        0.5f to Color.White.copy(alpha = 0.03f * strength),
+        1f to Color.Transparent,
+    )
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = 0.70f * strength),
+        0.28f to Color.White.copy(alpha = 0.14f * strength),
+        0.72f to Color.White.copy(alpha = 0.06f * strength),
+        1f to Color.White.copy(alpha = 0.38f * strength),
+        start = Offset.Zero, end = Offset(size.width * 0.55f + size.height, size.height),
+    )
+    val inner = (0 until 4).map { i -> (1.5f + i * 2f).dp.toPx() to Color.White.copy(alpha = (0.07f - i * 0.016f) * strength) }
+    val hair = 1.dp.toPx()
+    onDrawBehind {
+        drawRect(sheen)
+        for ((inset, c) in inner) {
+            drawRoundRect(
+                color = c, topLeft = Offset(inset, inset), size = Size(size.width - 2 * inset, size.height - 2 * inset),
+                cornerRadius = CornerRadius((r - inset).coerceAtLeast(0f)), style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+        drawRoundRect(
+            brush = rim, topLeft = Offset(hair / 2, hair / 2), size = Size(size.width - hair, size.height - hair),
+            cornerRadius = CornerRadius((r - hair / 2).coerceAtLeast(0f)), style = Stroke(width = hair),
+        )
+    }
 }
 
 /** D-pad select → click (fires on key-up, only if key-down happened here), long-press, and Menu key. */
@@ -197,9 +234,10 @@ fun FocusCard(
     )
     val shine = remember { Animatable(-1f) }
     LaunchedEffect(focused) {
-        if (focused && style == FocusStyle.Lift) {
+        if (focused) {
+            // A light sweep across the glass/artwork as it takes focus (once, not looping).
             shine.snapTo(-0.7f)
-            shine.animateTo(1.7f, tween(1_000))
+            shine.animateTo(1.7f, tween(if (style == FocusStyle.Lift) 1_000 else 700))
         }
     }
     val shape = RoundedCornerShape(corner)
@@ -236,9 +274,10 @@ fun FocusCard(
             .clip(shape)
             .then(if (tint.alpha > 0f && tint.alpha < 0.99f) Modifier.frost() else Modifier) // opaque cards hide it anyway
             .background(bg)
+            .then(if (tint.alpha > 0f && tint.alpha < 0.99f && !(focused && style == FocusStyle.Pill)) Modifier.glassEdges(corner, if (focused) 1.3f else 0.8f) else Modifier)
             .drawWithContent {
                 drawContent()
-                if (focused && style == FocusStyle.Lift && shine.value < 1.6f) {
+                if (focused && shine.value < 1.6f && (style == FocusStyle.Lift || bg.luminance() < 0.8f)) {
                     val w = size.width
                     val x = shine.value * w
                     drawRect(

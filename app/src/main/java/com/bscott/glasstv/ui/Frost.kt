@@ -77,7 +77,7 @@ fun FrostedBackdrop(url: String?, scrims: List<Brush> = emptyList(), content: @C
         val bmp = runCatching { result.drawable.toBitmap() }.getOrNull() ?: return@LaunchedEffect
         frost.bitmap = withContext(Dispatchers.Default) {
             runCatching {
-                val blurred = Blur.cropAndBlur(bmp, FROST_W, FROST_H, radius = 7).asImageBitmap()
+                val blurred = Blur.vivid(Blur.cropAndBlur(bmp, FROST_W, FROST_H, radius = 7)).asImageBitmap()
                 // Panels must frost what is actually behind them, scrims included.
                 CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(blurred), Size(FROST_W.toFloat(), FROST_H.toFloat())) {
                     scrims.forEach { drawRect(it) }
@@ -117,6 +117,22 @@ fun Modifier.frost(): Modifier = composed {
 }
 
 object Blur {
+    /** Liquid-glass vibrancy: a bit more saturation and a touch of light in the blurred backdrop. */
+    fun vivid(src: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val cm = android.graphics.ColorMatrix().apply { setSaturation(1.45f) }
+        val lift = android.graphics.ColorMatrix(floatArrayOf(
+            1.06f, 0f, 0f, 0f, 8f,
+            0f, 1.06f, 0f, 0f, 8f,
+            0f, 0f, 1.06f, 0f, 8f,
+            0f, 0f, 0f, 1f, 0f,
+        ))
+        cm.postConcat(lift)
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(cm) }
+        android.graphics.Canvas(out).drawBitmap(src, 0f, 0f, paint)
+        return out
+    }
+
     /** Centre-crops to w:h (same as ContentScale.Crop), scales to w×h and box-blurs 3× (≈ gaussian). */
     fun cropAndBlur(src: Bitmap, w: Int, h: Int, radius: Int): Bitmap {
         val targetRatio = w.toFloat() / h
