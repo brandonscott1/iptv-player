@@ -303,10 +303,13 @@ class Repository(private val context: Context) {
             if (url.isBlank()) null else url to cfg
         }.distinctBy { it.first }
 
+        val epgNotes = ArrayList<String>()
         for ((url, cfg) in urls) {
             _catalogue.update { it.copy(status = "Loading guide from ${cfg.name}…") }
             try {
-                val f = cache.fetch(url, cfg.userAgent, 8 * XtreamClient.HOUR, force)
+                // Use the player identity that streams have worked with, if we've learnt one.
+                val ua = store.workingUserAgent(cfg.id) ?: cfg.userAgent
+                val f = cache.fetch(url, ua, 8 * XtreamClient.HOUR, force)
                 DiskCache.openMaybeGzip(f).use { input ->
                     val xpp = Xml.newPullParser()
                     xpp.setInput(input, null)
@@ -314,9 +317,14 @@ class Repository(private val context: Context) {
                     parser.parse(xpp, local, names)
                     // Earlier (higher-priority) providers win for the same EPG id.
                     local.forEach { (id, list) -> programmes.putIfAbsent(id, list) }
+                    if (local.isEmpty()) epgNotes.add("${cfg.name} guide: no listings matched your channels (${f.length() / 1024} KB file)")
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "EPG ${cfg.name} failed", e)
+                epgNotes.add("${cfg.name} guide failed: ${e.message ?: e.javaClass.simpleName}")
+            } catch (e: OutOfMemoryError) {
+                Log.w(TAG, "EPG ${cfg.name} too big", e)
+                epgNotes.add("${cfg.name} guide is too big for this device – using per-channel listings instead")
             }
         }
 
@@ -326,8 +334,39 @@ class Repository(private val context: Context) {
             val list = ids.firstNotNullOfOrNull { id -> programmes[id]?.takeIf { it.isNotEmpty() } } ?: continue
             byChannel[ch.key] = list.sortedBy { it.start }.distinctBy { it.start }
         }
-        _catalogue.update { it.copy(epg = byChannel, epgLoading = false, status = "") }
+        _catalogue.update { it.copy(epg = byChannel, epgLoading = false, status = "", errors = it.errors + epgNotes) }
         saveSnapshot(_catalogue.value)
+    }
+
+    // ---------------------------------------------------------------- per-channel listings (fallback)
+
+    private val shortEpgLimit = kotlinx.coroutines.sync.Semaphore(3)
+    private val shortEpgAsked = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * When the full guide is missing for a channel, ask the Xtream provider for just that
+     * channel's next few programmes (what other apps show in their channel lists).
+     */
+    fun requestShortEpg(ch: Channel) {
+        if (_catalogue.value.epg[ch.key]?.any { it.end > System.currentTimeMillis() } == true) return
+        if (!shortEpgAsked.add(ch.key)) return
+        scope.launch {
+            shortEpgLimit.acquire()
+            try {
+                val providers = store.providers.value.associateBy { it.id }
+                for (src in ch.sources) {
+                    val cfg = providers[src.providerId]?.takeIf { it.type == ProviderType.XTREAM } ?: continue
+                    val id = Regex("""/live/[^/]+/[^/]+/(\d+)\.""").find(src.url)?.groupValues?.get(1) ?: continue
+                    val list = runCatching { XtreamClient(cfg, cache).shortEpg(id) }.getOrNull().orEmpty()
+                    if (list.isNotEmpty()) {
+                        _catalogue.update { it.copy(epg = it.epg + (ch.key to list)) }
+                        break
+                    }
+                }
+            } finally {
+                shortEpgLimit.release()
+            }
+        }
     }
 
     suspend fun movieDetail(item: VodItem): MovieDetail = withContext(Dispatchers.IO) {

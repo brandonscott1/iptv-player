@@ -34,6 +34,22 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
 
     private fun source(url: String) = StreamSource(cfg.id, cfg.name, url, ua)
 
+    /** A channel's next few programmes (titles are base64 in this API). */
+    fun shortEpg(streamId: String): List<Programme> {
+        val f = cache.fetch(api("get_short_epg", "&stream_id=$streamId&limit=8"), ua, 60 * 60 * 1000L)
+        val json = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return emptyList()
+        val arr = json.optJSONArray("epg_listings") ?: return emptyList()
+        fun b64(s: String?): String? = s?.takeIf { it.isNotBlank() }?.let {
+            runCatching { String(android.util.Base64.decode(it, android.util.Base64.DEFAULT), Charsets.UTF_8) }.getOrDefault(it)
+        }
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val start = o.str("start_timestamp")?.toLongOrNull()?.times(1000) ?: return@mapNotNull null
+            val end = o.str("stop_timestamp")?.toLongOrNull()?.times(1000) ?: return@mapNotNull null
+            Programme(start, end, b64(o.str("title"))?.trim().orEmpty().ifEmpty { "Untitled" }, b64(o.str("description"))?.trim()?.take(280))
+        }.sortedBy { it.start }
+    }
+
     /** The provider's own account details: status, expiry, connections in use, allowed formats. */
     fun accountInfo(): AccountInfo? {
         val f = cache.fetch(api(null), ua, maxAgeMs = 0, force = true)

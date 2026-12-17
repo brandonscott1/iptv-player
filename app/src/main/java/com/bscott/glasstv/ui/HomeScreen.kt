@@ -359,6 +359,7 @@ private val liveTints = listOf(
 /** Live channel card: logo on a deep tinted card, LIVE badge, programme progress. */
 @Composable
 private fun LiveCard(cat: Catalogue, ch: Channel, now: Long, onClick: () -> Unit) {
+    LaunchedEffect(ch.key) { GlassApp.repo.requestShortEpg(ch) }
     val (cur, _) = cat.nowNext(ch, now)
     val (a, b) = liveTints[ch.number.mod(liveTints.size)]
     Column(Modifier.width(208.dp)) {

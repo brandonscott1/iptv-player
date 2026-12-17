@@ -48,6 +48,9 @@ class PlayerController(context: Context) {
         val sameRetries: Int = 0,
         /** What the server last said, for the error screen (e.g. "HTTP 403 · Max connections reached"). */
         val lastError: String? = null,
+        /** Which player identity (user agent) is being tried for the current source. */
+        val uaIndex: Int = 0,
+        val userAgent: String = "",
     ) {
         val current: StreamSource? get() = sources.getOrNull(index)
     }
@@ -77,6 +80,33 @@ class PlayerController(context: Context) {
     val notices: SharedFlow<String> = _notices
 
     private var stallJob: Job? = null
+
+    /** The user agent that last worked for a provider (persisted by the app). */
+    var savedUserAgent: (providerId: String) -> String? = { null }
+    var onUserAgentWorked: (providerId: String, ua: String) -> Unit = { _, _ -> }
+
+    /**
+     * Player identities to try. Many providers only accept the apps they recommend,
+     * and refuse others (often with HTTP 401/403/511) even though the login is fine.
+     */
+    private fun userAgents(src: StreamSource): List<String> = listOfNotNull(
+        savedUserAgent(src.providerId),
+        src.userAgent.ifBlank { null },
+        DEFAULT_USER_AGENT,
+        "IPTVSmartersPlayer",
+        "TiviMate/4.7.0 (Android 11)",
+        "okhttp/4.12.0",
+        "Lavf/58.76.100",
+    ).distinct()
+
+    private fun uaLabel(ua: String) = when {
+        ua.startsWith("IPTVSmarters") -> "IPTV Smarters"
+        ua.startsWith("TiviMate") -> "TiviMate"
+        ua.startsWith("VLC") -> "VLC"
+        ua.startsWith("okhttp") -> "a generic Android player"
+        ua.startsWith("Lavf") -> "a media-player library"
+        else -> "another player"
+    }
     private var resumeOnForeground = false
 
     init {
@@ -86,6 +116,12 @@ class PlayerController(context: Context) {
                     Player.STATE_BUFFERING -> armStallTimer()
                     Player.STATE_READY -> {
                         stallJob?.cancel()
+                        _session.value?.let { s ->
+                            val src = s.current
+                            if (src != null && s.userAgent.isNotBlank() && savedUserAgent(src.providerId) != s.userAgent) {
+                                onUserAgentWorked(src.providerId, s.userAgent)
+                            }
+                        }
                         _session.value?.let { if (it.status != Status.PLAYING || it.round != 0) _session.value = it.copy(status = Status.PLAYING, round = 0) }
                     }
                     Player.STATE_ENDED -> {
@@ -110,9 +146,20 @@ class PlayerController(context: Context) {
                 Log.w(TAG, "Stream failed: $detail")
                 _session.value = _session.value?.copy(lastError = detail)
                 val s = _session.value
-                // 403/429/458/509/5xx are usually "too many connections" or a busy server:
+                val busy = http != null && http in setOf(429, 458, 509)
+                // Refused (not missing, not busy): try the same stream as a different player app first.
+                if (http != null && s != null && !busy && http != 404 && s.current != null) {
+                    val agents = userAgents(s.current!!)
+                    if (s.uaIndex + 1 < agents.size) {
+                        val nextUa = agents[s.uaIndex + 1]
+                        _notices.tryEmit("Stream refused (HTTP $http) – trying as ${uaLabel(nextUa)}")
+                        start(s.copy(uaIndex = s.uaIndex + 1, status = Status.LOADING), if (s.live) 0L else player.currentPosition)
+                        return
+                    }
+                }
+                // 429/458/509/5xx are usually "too many connections" or a busy server:
                 // give the same stream one more go before moving on.
-                if (http != null && (http in setOf(403, 429, 458, 509) || http >= 500) && s != null && s.sameRetries < 1) {
+                if (http != null && (busy || http >= 500) && s != null && s.sameRetries < 1) {
                     _notices.tryEmit("${s.current?.providerName ?: "Provider"} busy (HTTP $http) – retrying")
                     val again = s.copy(sameRetries = s.sameRetries + 1, status = Status.LOADING)
                     _session.value = again
@@ -140,7 +187,7 @@ class PlayerController(context: Context) {
 
     fun retry() {
         val s = _session.value ?: return
-        start(s.copy(index = 0, status = Status.LOADING, round = 0), if (s.live) 0L else player.currentPosition)
+        start(s.copy(index = 0, status = Status.LOADING, round = 0, uaIndex = 0, sameRetries = 0), if (s.live) 0L else player.currentPosition)
     }
 
     fun stop() {
@@ -176,8 +223,11 @@ class PlayerController(context: Context) {
             _session.value = s.copy(status = Status.PLAYING)
             return
         }
+        val agents = userAgents(src)
+        val ua = agents.getOrElse(s.uaIndex) { agents.first() }
+        _session.value = s.copy(userAgent = ua)
         val dataSource = DefaultHttpDataSource.Factory()
-            .setUserAgent(src.userAgent.ifBlank { DEFAULT_USER_AGENT })
+            .setUserAgent(ua)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12_000)
             .setReadTimeoutMs(20_000)
@@ -210,13 +260,13 @@ class PlayerController(context: Context) {
             val from = s.sources[s.index].providerName
             val to = s.sources[nextIndex].providerName
             _notices.tryEmit(if (from == to) "Stream unavailable ($reason) – trying another $to stream" else "$from unavailable ($reason) – switched to $to")
-            start(s.copy(index = nextIndex, status = Status.LOADING, sameRetries = 0), position)
+            start(s.copy(index = nextIndex, status = Status.LOADING, sameRetries = 0, uaIndex = 0), position)
         } else if (s.round < MAX_ROUNDS) {
             // Every provider failed: wait a moment and go round once more (brief outages recover).
             stallJob?.cancel()
             player.stop()
             _notices.tryEmit("No provider is working right now – trying again…")
-            val retry = s.copy(index = 0, status = Status.LOADING, round = s.round + 1)
+            val retry = s.copy(index = 0, status = Status.LOADING, round = s.round + 1, uaIndex = 0, sameRetries = 0)
             _session.value = retry
             stallJob = scope.launch {
                 delay(RETRY_DELAY_MS)

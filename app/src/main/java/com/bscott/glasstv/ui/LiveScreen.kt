@@ -138,6 +138,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
     }
 
     LaunchedEffect(current?.key) {
+        current?.let { repo.requestShortEpg(it) }
         current?.let {
             playback.playLive(it.key, it.name, it.sources)
             repo.store.lastChannelKey = it.key
@@ -426,6 +427,7 @@ private fun ChannelRow(
     onMenu: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(ch.key) { GlassApp.repo.requestShortEpg(ch) }
     val (cur, next) = cat.nowNext(ch, now)
     FocusCard(
         onClick = onClick,

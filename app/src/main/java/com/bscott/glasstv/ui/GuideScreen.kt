@@ -231,6 +231,7 @@ private fun GuideRow(
     canShiftBack: Boolean,
     onClick: (Programme?) -> Unit,
 ) {
+    LaunchedEffect(ch.key) { com.bscott.glasstv.GlassApp.repo.requestShortEpg(ch) }
     val visible = remember(programmes, windowStart) { programmes.filter { it.end > windowStart && it.start < windowEnd } }
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.width(channelCol).padding(start = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

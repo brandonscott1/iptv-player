@@ -88,6 +88,10 @@ class Store(private val context: Context) {
         get() = global.getString("tmdbKey", "") ?: ""
         set(v) { global.edit().putString("tmdbKey", v.trim()).apply() }
 
+    /** User agent that last played streams for a provider (some providers only accept certain apps). */
+    fun workingUserAgent(providerId: String): String? = global.getString("ua_$providerId", null)
+    fun setWorkingUserAgent(providerId: String, ua: String) { global.edit().putString("ua_$providerId", ua).apply() }
+
     var lastChannelKey: String?
         get() = prefs.getString("lastChannel", null)
         set(v) { prefs.edit().putString("lastChannel", v).apply() }

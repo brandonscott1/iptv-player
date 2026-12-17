@@ -21,6 +21,8 @@ class GlassApp : Application(), ImageLoaderFactory {
         instance = this
         repository = Repository(this)
         player = PlayerController(this)
+        player.savedUserAgent = { repository.store.workingUserAgent(it) }
+        player.onUserAgentWorked = { id, ua -> repository.store.setWorkingUserAgent(id, ua) }
         repository.start()
     }
 
