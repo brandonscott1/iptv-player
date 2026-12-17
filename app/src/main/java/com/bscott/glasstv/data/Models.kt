@@ -134,6 +134,8 @@ data class AccountInfo(
     val activeConnections: Int?,
     val maxConnections: Int?,
     val formats: List<String>,
+    /** Streaming server the provider names in server_info (may differ from the login address). */
+    val streamBase: String? = null,
 ) : java.io.Serializable {
     val active: Boolean get() = status.equals("Active", ignoreCase = true)
     val full: Boolean get() = activeConnections != null && maxConnections != null && maxConnections > 0 && activeConnections >= maxConnections

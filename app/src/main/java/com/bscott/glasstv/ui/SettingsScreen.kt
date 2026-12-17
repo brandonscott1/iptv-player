@@ -299,6 +299,10 @@ fun SettingsScreen(nav: Navigator) {
         ) { repo.refreshTmdbRows(force = true) }
         Spacer(Modifier.height(8.dp))
         FieldRow("App update", updateText) { runUpdate() }
+        if (providers.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            FieldRow("Stream test", "Check why channels or films won't play") { nav.go(Route.StreamTest) }
+        }
 
         Spacer(Modifier.height(16.dp))
         Column(Modifier.fillMaxWidth().glass(corner = 14.dp).padding(14.dp)) {

@@ -75,7 +75,7 @@ class Repository(private val context: Context) {
 
     val store = Store(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val cache = DiskCache(File(context.cacheDir, "http"))
+    internal val cache = DiskCache(File(context.cacheDir, "http"))
 
     private val _catalogue = MutableStateFlow(Catalogue())
     /** Everything from every provider (Settings and detail pages use this). */
@@ -140,7 +140,7 @@ class Repository(private val context: Context) {
         val accounts: Map<String, AccountInfo>,
     ) : java.io.Serializable
 
-    private val snapshotFile = File(context.filesDir, "library-v2.bin").also { File(context.filesDir, "library-v1.bin").delete() }
+    private val snapshotFile = File(context.filesDir, "library-v3.bin").also { listOf("library-v1.bin", "library-v2.bin").forEach { File(context.filesDir, it).delete() } }
 
     private fun providersSig(): String =
         store.providers.value.joinToString("|") { "${it.id}/${it.type}/${it.url}/${it.username}/${it.liveFormat}/${it.epgUrl}" }
@@ -608,6 +608,19 @@ class Repository(private val context: Context) {
             for (s in series) { tmdbForSeries(s); kotlinx.coroutines.delay(40) }
             for (m in movies) { tmdbForMovie(m); kotlinx.coroutines.delay(40) }
         }
+    }
+
+    /** Applies a stream-test fix (streaming address / live format) to a provider's stream URL. */
+    fun rewriteStreamUrl(providerId: String, url: String): String {
+        val cfg = store.providers.value.firstOrNull { it.id == providerId } ?: return url
+        if (cfg.type != ProviderType.XTREAM) return url
+        var u = url
+        store.streamBase(providerId)?.let { nb ->
+            val base = XtreamClient.normalizeBase(cfg.url)
+            if (u.startsWith(base)) u = nb + u.removePrefix(base)
+        }
+        store.streamFormat(providerId)?.let { f -> if (u.contains("/live/")) u = u.replace(Regex("\\.(ts|m3u8)$"), ".$f") }
+        return u
     }
 
     /** Screenshot tests only: show a fixed catalogue instead of loading providers. */

@@ -83,6 +83,7 @@ class PlayerController(context: Context) {
 
     /** The user agent that last worked for a provider (persisted by the app). */
     var savedUserAgent: (providerId: String) -> String? = { null }
+    var rewriteUrl: (providerId: String, url: String) -> String = { _, u -> u }
     var onUserAgentWorked: (providerId: String, ua: String) -> Unit = { _, _ -> }
 
     /**
@@ -231,9 +232,10 @@ class PlayerController(context: Context) {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12_000)
             .setReadTimeoutMs(20_000)
+        val url = rewriteUrl(src.providerId, src.url)
         val item = MediaItem.Builder()
-            .setUri(src.url)
-            .apply { if (src.url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
+            .setUri(url)
+            .apply { if (url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .build()
         val mediaSource = DefaultMediaSourceFactory(dataSource, extractors).createMediaSource(item)
         if (s.live) player.setMediaSource(mediaSource) else player.setMediaSource(mediaSource, positionMs)

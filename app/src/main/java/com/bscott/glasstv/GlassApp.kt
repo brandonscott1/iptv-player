@@ -22,6 +22,7 @@ class GlassApp : Application(), ImageLoaderFactory {
         repository = Repository(this)
         player = PlayerController(this)
         player.savedUserAgent = { repository.store.workingUserAgent(it) }
+        player.rewriteUrl = { id, url -> repository.rewriteStreamUrl(id, url) }
         player.onUserAgentWorked = { id, ua -> repository.store.setWorkingUserAgent(id, ua) }
         repository.start()
     }

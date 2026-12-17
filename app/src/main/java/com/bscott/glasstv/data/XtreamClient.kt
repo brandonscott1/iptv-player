@@ -62,7 +62,17 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
             activeConnections = u.str("active_cons")?.toIntOrNull(),
             maxConnections = u.str("max_connections")?.toIntOrNull(),
             formats = formats,
+            streamBase = serverBase(json.optJSONObject("server_info")),
         )
+    }
+
+    /** "http://host:port" from the server_info block, or null. */
+    fun serverBase(si: JSONObject?): String? {
+        val host = si?.str("url")?.removePrefix("http://")?.removePrefix("https://")?.trimEnd('/') ?: return null
+        val proto = si.str("server_protocol")?.lowercase()?.takeIf { it == "https" } ?: "http"
+        val port = (if (proto == "https") si.str("https_port") else si.str("port"))?.takeIf { it.isNotBlank() && it != "0" }
+        val defaultPort = if (proto == "https") "443" else "80"
+        return "$proto://$host" + (if (port != null && port != defaultPort && !host.contains(':')) ":$port" else "")
     }
 
     /** Checks the login. Throws with a readable message if it fails. */

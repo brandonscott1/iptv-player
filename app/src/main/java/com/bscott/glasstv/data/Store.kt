@@ -97,6 +97,16 @@ class Store(private val context: Context) {
     fun workingUserAgent(providerId: String): String? = global.getString("ua_$providerId", null)
     fun setWorkingUserAgent(providerId: String, ua: String) { global.edit().putString("ua_$providerId", ua).apply() }
 
+    /** Streaming address/format found to work by the stream test (overrides the login address for video). */
+    fun streamBase(providerId: String): String? = global.getString("streamBase_$providerId", null)
+    fun streamFormat(providerId: String): String? = global.getString("streamFmt_$providerId", null)
+    fun setStreamFix(providerId: String, base: String?, format: String?) {
+        global.edit().apply {
+            if (base == null) remove("streamBase_$providerId") else putString("streamBase_$providerId", base)
+            if (format == null) remove("streamFmt_$providerId") else putString("streamFmt_$providerId", format)
+        }.apply()
+    }
+
     var lastChannelKey: String?
         get() = prefs.getString("lastChannel", null)
         set(v) { prefs.edit().putString("lastChannel", v).apply() }
