@@ -279,6 +279,18 @@ class Store(private val context: Context) {
         return added
     }
 
+    // ---------------------------------------------------------------- recent searches (per profile)
+
+    fun recentSearches(): List<String> = prefs.getString("recentSearches", "").orEmpty().split('\n').filter { it.isNotBlank() }
+
+    fun addRecentSearch(q: String) {
+        val t = q.trim().takeIf { it.length >= 2 } ?: return
+        val list = listOf(t) + recentSearches().filterNot { it.equals(t, ignoreCase = true) }
+        prefs.edit().putString("recentSearches", list.take(10).joinToString("\n")).apply()
+    }
+
+    fun clearRecentSearches() { prefs.edit().remove("recentSearches").apply() }
+
     // ---------------------------------------------------------------- favourites (per profile)
 
     private fun readFavourites(): Set<String> = prefs.getStringSet("favourites", emptySet())!!.toSet()

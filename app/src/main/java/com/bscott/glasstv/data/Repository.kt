@@ -530,6 +530,20 @@ class Repository(private val context: Context) {
     }
 
     /** The episode after [season]/[episode] in a series (next in the season, else first of the next). */
+    // ---------------------------------------------------------------- search by actor
+
+    data class PersonResults(val name: String, val films: List<VodItem>, val series: List<SeriesItem>)
+
+    /** Films and series in your library with the person searched for (TMDB). Null if no match. */
+    suspend fun searchPerson(query: String, cat: Catalogue): PersonResults? = withContext(Dispatchers.IO) {
+        val client = tmdbClient() ?: return@withContext null
+        val p = runCatching { client.person(query) }.getOrNull() ?: return@withContext null
+        val matcher = LibraryMatcher(cat)
+        val films = p.credits.filter { !it.tv }.mapNotNull { matcher.movie(it) }.distinctBy { it.key }.take(30)
+        val series = p.credits.filter { it.tv }.mapNotNull { matcher.series(it) }.distinctBy { it.key }.take(30)
+        if (films.isEmpty() && series.isEmpty()) null else PersonResults(p.name, films, series)
+    }
+
     // ---------------------------------------------------------------- personal Home rows
 
     data class UpNextItem(val series: SeriesItem, val episode: Episode)

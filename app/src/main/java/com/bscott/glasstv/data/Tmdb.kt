@@ -115,6 +115,32 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         return if (rec.size >= 12) rec else (rec + read("/$type/$id/similar")).distinctBy { it.id }
     }
 
+    /**
+     * Actor (or director) search: the best-known person whose name matches, and the films and
+     * series they're in, most popular first.
+     */
+    fun person(query: String): PersonCredits? {
+        val week = 7L * 24 * 60 * 60 * 1000
+        val res = get("/search/person", mapOf("query" to query, "include_adult" to "false"), week).optJSONArray("results") ?: return null
+        val q = ChannelMatcher.normalize(query)
+        val p = (0 until res.length()).mapNotNull { res.optJSONObject(it) }
+            .firstOrNull { ChannelMatcher.normalize(it.optString("name")).contains(q) } ?: return null
+        val id = p.optInt("id").takeIf { it > 0 } ?: return null
+        val credits = get("/person/$id/combined_credits", maxAgeMs = week)
+        val raw = ArrayList<JSONObject>()
+        credits.optJSONArray("cast")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(raw::add) }
+        credits.optJSONArray("crew")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { it.optString("job") == "Director" }?.let(raw::add) }
+        val items = raw.sortedByDescending { it.optDouble("popularity", 0.0) }.mapNotNull { o ->
+            when (o.optString("media_type")) {
+                "movie" -> listItem(o, false)
+                "tv" -> o.takeIf { it.optInt("episode_count", 2) >= 2 }?.let { listItem(it, true) }
+                    ?.takeIf { t -> t.genreIds.none { g -> g == 10767 || g == 10763 } } // not talk shows or news
+                else -> null
+            }
+        }.distinctBy { (if (it.tv) "t" else "m") + it.id }
+        return PersonCredits(p.optString("name"), p.str("profile_path")?.let { IMG + "w185" + it }, items)
+    }
+
     fun imdbId(tv: Boolean, id: Int): String? =
         runCatching { get(if (tv) "/tv/$id/external_ids" else "/movie/$id/external_ids", maxAgeMs = 30L * 24 * 60 * 60 * 1000) }
             .getOrNull()?.str("imdb_id")?.takeIf { it.startsWith("tt") }
@@ -295,3 +321,5 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         }
     }
 }
+
+data class PersonCredits(val name: String, val photo: String?, val credits: List<TmdbListItem>)

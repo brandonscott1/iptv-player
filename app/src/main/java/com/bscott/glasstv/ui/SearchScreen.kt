@@ -62,6 +62,15 @@ fun SearchScreen(nav: Navigator) {
             SearchResults(find(cat.channelNames, cat.channels), find(cat.movieNames, cat.movies), find(cat.seriesNames, cat.series))
         }
     }
+    // Actor search (TMDB): titles in your library with the person named, after the plain matches.
+    val person by produceState<com.bscott.glasstv.data.Repository.PersonResults?>(null, q, cat) {
+        value = null
+        if (q.length < 4) return@produceState
+        kotlinx.coroutines.delay(400)
+        value = runCatching { GlassApp.repo.searchPerson(query.trim(), cat) }.getOrNull()
+    }
+    var recentVersion by remember { mutableStateOf(0) }
+    val recent = remember(recentVersion) { GlassApp.repo.store.recentSearches() }
     val channels = results.channels
     val films = results.films
     val series = results.series
@@ -73,12 +82,21 @@ fun SearchScreen(nav: Navigator) {
             Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Search, contentDescription = null, tint = tvTint(), modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
-                T(query.ifBlank { "Channels, films and series" }, size = 15.sp, color = if (query.isBlank()) G.TextFaint else G.Text)
+                T(query.ifBlank { "Channels, films, series and actors" }, size = 15.sp, color = if (query.isBlank()) G.TextFaint else G.Text)
             }
         }
         Spacer(Modifier.height(16.dp))
 
-        if (q.length >= 2 && channels.isEmpty() && films.isEmpty() && series.isEmpty()) {
+        if (q.length < 2 && recent.isNotEmpty()) {
+            RailTitle("Recent searches")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                items(recent, key = { it }) { r -> PillButton(r, onClick = { query = r; typing = false }) }
+                item(key = "clear") {
+                    PillButton("Clear", onClick = { GlassApp.repo.store.clearRecentSearches(); recentVersion++ })
+                }
+            }
+        }
+        if (q.length >= 2 && channels.isEmpty() && films.isEmpty() && series.isEmpty() && person == null) {
             T("Nothing matches \"$query\".", size = 14.sp, color = G.TextDim)
         }
         if (channels.isNotEmpty()) {
@@ -114,6 +132,32 @@ fun SearchScreen(nav: Navigator) {
                     ArtCard(tmdbPoster(s.key, true, s.tmdbId, s.name, s.year, s.cover), s.name, s.year ?: "", null, width = 96.dp, height = 144.dp) { nav.go(Route.SeriesInfo(s.key)) }
                 }
             }
+        }
+        person?.let { p ->
+            if (p.films.isNotEmpty()) {
+                RailTitle("Films with ${p.name}")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    items(p.films, key = { "p" + it.key }) { m ->
+                        ArtCard(tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), m.name, m.year ?: "", null, width = 96.dp, height = 144.dp) { nav.go(Route.Film(m.key)) }
+                    }
+                }
+            }
+            if (p.series.isNotEmpty()) {
+                RailTitle("Series with ${p.name}")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    items(p.series, key = { "p" + it.key }) { s ->
+                        ArtCard(tmdbPoster(s.key, true, s.tmdbId, s.name, s.year, s.cover), s.name, s.year ?: "", null, width = 96.dp, height = 144.dp) { nav.go(Route.SeriesInfo(s.key)) }
+                    }
+                }
+            }
+        }
+    }
+
+    // Remember searches that found something.
+    LaunchedEffect(results, person) {
+        if (q.length >= 2 && (channels.isNotEmpty() || films.isNotEmpty() || series.isNotEmpty() || person != null)) {
+            GlassApp.repo.store.addRecentSearch(query)
+            recentVersion++
         }
     }
 
