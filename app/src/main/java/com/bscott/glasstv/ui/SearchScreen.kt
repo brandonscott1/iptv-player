@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -48,9 +49,22 @@ fun SearchScreen(nav: Navigator) {
     LaunchedEffect(typing) { if (!typing) { withFrameNanos { }; requestFocusSafely(boxFr) } }
 
     val q = query.trim().lowercase()
-    val channels = remember(q, cat.channels) { if (q.length < 2) emptyList() else cat.channels.filter { it.name.lowercase().contains(q) }.take(30) }
-    val films = remember(q, cat.movies) { if (q.length < 2) emptyList() else cat.movies.filter { it.name.lowercase().contains(q) }.take(30) }
-    val series = remember(q, cat.series) { if (q.length < 2) emptyList() else cat.series.filter { it.name.lowercase().contains(q) }.take(30) }
+    // Searched in the background after a short pause in typing, against pre-lowercased names.
+    val results by produceState(SearchResults(), q, cat) {
+        if (q.length < 2) { value = SearchResults(); return@produceState }
+        kotlinx.coroutines.delay(220)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            fun <T> find(names: Array<String>, items: List<T>): List<T> {
+                val out = ArrayList<T>(30)
+                for (i in names.indices) { if (names[i].contains(q)) { out.add(items[i]); if (out.size >= 30) break } }
+                return out
+            }
+            SearchResults(find(cat.channelNames, cat.channels), find(cat.movieNames, cat.movies), find(cat.seriesNames, cat.series))
+        }
+    }
+    val channels = results.channels
+    val films = results.films
+    val series = results.series
 
     Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
         TabBar(Tab.Search, nav)
@@ -113,3 +127,9 @@ fun SearchScreen(nav: Navigator) {
         )
     }
 }
+
+private data class SearchResults(
+    val channels: List<com.bscott.glasstv.data.Channel> = emptyList(),
+    val films: List<com.bscott.glasstv.data.VodItem> = emptyList(),
+    val series: List<com.bscott.glasstv.data.SeriesItem> = emptyList(),
+)

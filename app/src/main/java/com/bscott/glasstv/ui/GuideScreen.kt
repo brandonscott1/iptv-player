@@ -68,7 +68,7 @@ fun GuideScreen(nav: Navigator) {
         when (group) {
             "All" -> cat.channels
             "Favourites" -> cat.channels.filter { it.key in favourites }
-            else -> cat.channels.filter { it.group == group }
+            else -> cat.channelsByGroup[group].orEmpty()
         }
     }
 

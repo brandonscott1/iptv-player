@@ -1,5 +1,7 @@
 package com.bscott.glasstv.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,10 +71,16 @@ import com.bscott.glasstv.data.WatchProgress
 
 data class PosterEntry(val key: String, val title: String, val image: String?, val meta: String?, val category: String?)
 
+/** Grid entries plus a per-category index, built off the main thread. */
+class PosterData(val all: List<PosterEntry>, val byCategory: Map<String?, List<PosterEntry>>) {
+    companion object { fun of(all: List<PosterEntry>) = PosterData(all, all.groupBy { it.category }) }
+}
+
 @Composable
 fun PosterGridScreen(
     title: String,
     entries: List<PosterEntry>,
+    byCategory: Map<String?, List<PosterEntry>>,
     categories: List<String>,
     loading: Boolean,
     nav: Navigator,
@@ -86,7 +94,7 @@ fun PosterGridScreen(
     // A remembered category may since have been hidden or removed by the provider.
     if (category != "All" && categories.isNotEmpty() && category !in categories) category = "All"
     val shown = remember(entries, category) {
-        if (category == "All") entries else entries.filter { it.category == category }
+        if (category == "All") entries else byCategory[category].orEmpty()
     }
     val gridState = rememberLazyGridState()
     val restoreFr = remember { FocusRequester() }
@@ -195,19 +203,23 @@ private fun PosterCard(e: PosterEntry, focusRequester: FocusRequester?, onFocus:
 @Composable
 fun FilmsScreen(nav: Navigator) {
     val cat by GlassApp.repo.visible.collectAsState()
-    val entries = remember(cat.movies) {
-        cat.movies.map { PosterEntry(it.key, it.name, it.poster, listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null }, it.category) }
+    val data by produceState<PosterData?>(null, cat.movies) {
+        value = withContext(Dispatchers.Default) {
+            PosterData.of(cat.movies.map { PosterEntry(it.key, it.name, it.poster, listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null }, it.category) })
+        }
     }
-    PosterGridScreen("Films", entries, cat.movieCategories, cat.loading, nav, Tab.Films, Hidden.FILMS) { nav.go(Route.Film(it.key)) }
+    PosterGridScreen("Films", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.movieCategories, cat.loading || data == null, nav, Tab.Films, Hidden.FILMS) { nav.go(Route.Film(it.key)) }
 }
 
 @Composable
 fun SeriesListScreen(nav: Navigator) {
     val cat by GlassApp.repo.visible.collectAsState()
-    val entries = remember(cat.series) {
-        cat.series.map { PosterEntry(it.key, it.name, it.cover, listOfNotNull(it.year, it.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null }, it.category) }
+    val data by produceState<PosterData?>(null, cat.series) {
+        value = withContext(Dispatchers.Default) {
+            PosterData.of(cat.series.map { PosterEntry(it.key, it.name, it.cover, listOfNotNull(it.year, it.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null }, it.category) })
+        }
     }
-    PosterGridScreen("Series", entries, cat.seriesCategories, cat.loading, nav, Tab.Series, Hidden.SERIES) { nav.go(Route.SeriesInfo(it.key)) }
+    PosterGridScreen("Series", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.seriesCategories, cat.loading || data == null, nav, Tab.Series, Hidden.SERIES) { nav.go(Route.SeriesInfo(it.key)) }
 }
 
 // ---------------------------------------------------------------- shared detail layout
@@ -271,15 +283,18 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     val wide = tmdb?.backdrop ?: detail?.backdrop ?: item.backdrop
     val posterImg = item.poster ?: tmdb?.poster
     val runtimeSecs = detail?.durationSecs ?: tmdb?.runtimeMins?.times(60)
-    val similar = remember(cat.movies, item.key) {
-        // Linear and capped: big libraries have tens of thousands of films.
-        val out = ArrayList<VodItem>(16)
-        for (m in cat.movies) { if (out.size >= 16) break; if (m.key != item.key && m.category == item.category) out.add(m) }
-        if (out.size < 16) {
-            val taken = out.mapTo(HashSet()) { it.key }
-            for (m in cat.movies) { if (out.size >= 16) break; if (m.key != item.key && m.key !in taken) out.add(m) }
+    val shownCat by repo.visible.collectAsState()
+    val similar by produceState(emptyList<VodItem>(), shownCat.movies, item.key) {
+        value = withContext(Dispatchers.Default) {
+            // Same category first (pre-indexed), topped up from the rest; capped at 16.
+            val out = ArrayList<VodItem>(16)
+            for (m in shownCat.moviesByCategory[item.category].orEmpty()) { if (out.size >= 16) break; if (m.key != item.key) out.add(m) }
+            if (out.size < 16) {
+                val taken = out.mapTo(HashSet()) { it.key }
+                for (m in shownCat.movies) { if (out.size >= 16) break; if (m.key != item.key && m.key !in taken) out.add(m) }
+            }
+            out
         }
-        out
     }
     val posterOnly = wide == null && posterImg != null
     val genre = detail?.genre?.split(',')?.firstOrNull()?.trim() ?: item.category ?: tmdb?.genres?.firstOrNull()

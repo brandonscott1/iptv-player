@@ -39,6 +39,23 @@ data class Catalogue(
     val movieByKey: Map<String, VodItem> by lazy { movies.associateBy { it.key } }
     val seriesByKey: Map<String, SeriesItem> by lazy { series.associateBy { it.key } }
 
+    // Lookups the screens need, built once in the background (see [warm]) so opening
+    // a category or typing a search never walks 100k+ items on the UI thread.
+    val channelsByGroup: Map<String?, List<Channel>> by lazy { channels.groupBy { it.group } }
+    val moviesByCategory: Map<String?, List<VodItem>> by lazy { movies.groupBy { it.category } }
+    val seriesByCategory: Map<String?, List<SeriesItem>> by lazy { series.groupBy { it.category } }
+    val channelNames: Array<String> by lazy { Array(channels.size) { channels[it].name.lowercase() } }
+    val movieNames: Array<String> by lazy { Array(movies.size) { movies[it].name.lowercase() } }
+    val seriesNames: Array<String> by lazy { Array(series.size) { series[it].name.lowercase() } }
+
+    /** Builds every lookup now (call off the main thread). */
+    fun warm(): Catalogue {
+        channelByKey; movieByKey; seriesByKey
+        channelsByGroup; moviesByCategory; seriesByCategory
+        channelNames; movieNames; seriesNames
+        return this
+    }
+
     fun programmes(channel: Channel): List<Programme> = epg[channel.key].orEmpty()
 
     fun nowNext(channel: Channel, now: Long = System.currentTimeMillis()): Pair<Programme?, Programme?> {
@@ -63,7 +80,7 @@ class Repository(private val context: Context) {
     val catalogue: StateFlow<Catalogue> = _catalogue
 
     /** What the active profile sees: the catalogue minus its hidden channels and categories. */
-    val visible: StateFlow<Catalogue> = combine(_catalogue, store.hidden) { c, h -> applyHidden(c, h) }
+    val visible: StateFlow<Catalogue> = combine(_catalogue, store.hidden) { c, h -> applyHidden(c, h).warm() }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, Catalogue())
 

@@ -174,10 +174,10 @@ private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<Watch
             out.add(seriesHero(s, "Resume S${w.season} E${w.episode}"))
         }
     }
-    cat.series.filter { (tmdb[it.key]?.backdrop ?: it.backdrop) != null && it.key !in used }.take(3).forEach { s ->
+    cat.series.asSequence().filter { (tmdb[it.key]?.backdrop ?: it.backdrop) != null && it.key !in used }.take(3).forEach { s ->
         out.add(seriesHero(s, "Watch now"))
     }
-    cat.movies.filter { (tmdb[it.key]?.backdrop ?: it.backdrop) != null }.take((6 - out.size).coerceAtLeast(0)).forEach { m ->
+    cat.movies.asSequence().filter { (tmdb[it.key]?.backdrop ?: it.backdrop) != null }.take((6 - out.size).coerceAtLeast(0)).forEach { m ->
         val t = tmdb[m.key]
         out.add(
             Hero(

@@ -38,7 +38,11 @@ android {
             signingConfig = signingConfigs.getByName("sideload")
         }
         release {
-            isMinifyEnabled = false
+            // Optimised build: R8 shrinks/optimises the code and the app isn't debuggable,
+            // which makes Compose several times faster on a Fire Stick than the debug build.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("sideload")
         }
     }
@@ -98,6 +102,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Installs the libraries' ahead-of-time compile profiles on sideloaded installs too.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     testImplementation("junit:junit:4.13.2")

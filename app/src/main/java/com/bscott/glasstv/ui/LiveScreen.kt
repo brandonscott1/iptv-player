@@ -133,7 +133,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
         when (group) {
             ALL -> cat.channels
             FAVS -> cat.channels.filter { it.key in favourites }
-            else -> cat.channels.filter { it.group == group }
+            else -> cat.channelsByGroup[group].orEmpty()
         }
     }
 
