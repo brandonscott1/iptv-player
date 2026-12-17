@@ -162,6 +162,12 @@ class ParsersTest {
         assertEquals("Wonka", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("UK: Wonka"))
         assertEquals("M3GAN 2.0", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("M3GAN 2.0"))
         assertEquals("Up", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("Up"))
+        assertEquals("Tulsa King", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("EN-DO - Tulsa King"))
+        assertEquals("Wonka", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("UK-4K: Wonka"))
+        assertEquals("Dune", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("[EN-SUB] Dune"))
+        assertEquals("Dune", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("MULTI | Dune"))
+        assertEquals("AI Rising", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("AI Rising"))
+        assertEquals("Spider-Man", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("Spider-Man"))
         assertEquals("ET - Extra Terrestrial", com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle("EN - ET - Extra Terrestrial").let { if (it == "Extra Terrestrial") "ET - Extra Terrestrial" else it })
     }
 }

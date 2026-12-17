@@ -140,7 +140,7 @@ class Repository(private val context: Context) {
         val accounts: Map<String, AccountInfo>,
     ) : java.io.Serializable
 
-    private val snapshotFile = File(context.filesDir, "library-v4.bin").also { listOf("library-v1.bin", "library-v2.bin", "library-v3.bin").forEach { File(context.filesDir, it).delete() } }
+    private val snapshotFile = File(context.filesDir, "library-v5.bin").also { listOf("library-v1.bin", "library-v2.bin", "library-v3.bin", "library-v4.bin").forEach { File(context.filesDir, it).delete() } }
 
     private fun providersSig(): String =
         store.providers.value.joinToString("|") { "${it.id}/${it.type}/${it.url}/${it.username}/${it.liveFormat}/${it.epgUrl}" }

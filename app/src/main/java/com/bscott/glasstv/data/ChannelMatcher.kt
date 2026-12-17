@@ -40,7 +40,10 @@ object ChannelMatcher {
 
     private val qualityRank = mapOf("4K" to 3, "FHD" to 2, "HD" to 1)
 
-    private val vodPrefix = Regex("^\\s*(\\[[A-Za-z]{2,4}]|\\|[A-Za-z]{2,4}\\||[A-Z]{2,3}(\\s+-\\s+|\\s*[:|▸•]\\s*))\\s*")
+    // A provider tag in front of a film/series name: a language/region code, optionally with extra
+    // parts ("EN", "EN-DO", "UK-4K", "EN_SUB", "MULTI"), in brackets/bars or followed by " - ", ":" or "|".
+    private const val TAG = "(?:en|eng|uk|us|usa|gb|ie|ca|au|nz|fr|de|es|nl|pt|br|ar|tr|pl|ro|gr|ru|in|pk|se|no|dk|fi|exyu|latino|multi|vod|4k|uhd|fhd|hd)(?:[-_][a-z0-9]{1,5}){0,3}"
+    private val vodPrefix = Regex("^\\s*(?:\\[$TAG]|\\|$TAG\\||\\($TAG\\)|$TAG(?:\\s+-\\s+|\\s*-\\s+|\\s*[:|▸•]\\s*))\\s*", RegexOption.IGNORE_CASE)
 
     /** Film/series names without a provider language tag: "EN - The Odyssey" → "The Odyssey". */
     fun cleanVodTitle(name: String): String {
