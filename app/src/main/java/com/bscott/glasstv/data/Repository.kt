@@ -517,8 +517,12 @@ class Repository(private val context: Context) {
         try {
             fun age(def: Long) = when { cachedOnly -> Long.MAX_VALUE; force -> 0L; else -> def }
             val defs = ArrayList(TmdbRowDefs.fixed())
+            val genreNames = HashMap<String, String>()
             for (tv in listOf(false, true)) {
-                runCatching { client.genres(tv) }.getOrNull()?.forEach { (id, name) -> TmdbRowDefs.genre(tv, id, name)?.let(defs::add) }
+                runCatching { client.genres(tv) }.getOrNull()?.forEach { (id, name) ->
+                    genreNames[(if (tv) "t" else "m") + id] = name
+                    TmdbRowDefs.genre(tv, id, name)?.let(defs::add)
+                }
             }
             val items = HashMap<String, List<TmdbListItem>>()
             for (def in defs) {
@@ -528,7 +532,7 @@ class Repository(private val context: Context) {
                 if (list != null) items[def.id] = list
                 if (!cachedOnly) kotlinx.coroutines.delay(30)
             }
-            if (items.isNotEmpty()) _tmdbLists.value = TmdbLists(defs, items, System.currentTimeMillis())
+            if (items.isNotEmpty()) _tmdbLists.value = TmdbLists(defs, items, System.currentTimeMillis(), genreNames)
         } finally {
             _tmdbRowsBusy.value = false
         }

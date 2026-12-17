@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
@@ -120,7 +121,8 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var seekLabel by remember { mutableStateOf<String?>(null) }
     var seekTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(seekTick) { if (seekLabel != null) { delay(900); seekLabel = null } }
-    var buttonsFocused by remember { mutableStateOf(false) }
+    var buttonsFocused by remember { mutableStateOf(false) }   // pills under the bar
+    var iconsFocused by remember { mutableStateOf(false) }     // round icons above the bar
     var trackMenu by remember { mutableStateOf<Int?>(null) } // C.TRACK_TYPE_AUDIO / C.TRACK_TYPE_TEXT
 
     fun poke() { overlay = true; overlayTick++ }
@@ -134,10 +136,11 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
 
     val fr = remember { FocusRequester() }
     val buttonsFr = remember { FocusRequester() }
+    val iconsFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { requestFocusSafely(fr) }
     // Buttons keep the overlay up while you're on them.
-    LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, trackMenu) {
-        if (overlay && playing && !buttonsFocused && trackMenu == null) { delay(4_500); overlay = false }
+    LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, iconsFocused, trackMenu) {
+        if (overlay && playing && !buttonsFocused && !iconsFocused && trackMenu == null) { delay(4_500); overlay = false }
     }
     val title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(req.title)
     val logo = GlassApp.repo.tmdb.collectAsState().value[req.refKey]?.logo
@@ -149,8 +152,11 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 if (buttonsFocused) {
-                    // On the button row: Up goes back to scrubbing, everything else is normal navigation.
+                    // On the pills: Up goes back to scrubbing, everything else is normal navigation.
                     return@onKeyEvent if (e.key == Key.DirectionUp) { requestFocusSafely(fr); poke(); true } else { poke(); false }
+                }
+                if (iconsFocused) {
+                    return@onKeyEvent if (e.key == Key.DirectionDown) { requestFocusSafely(fr); poke(); true } else { poke(); false }
                 }
                 when (e.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar -> {
@@ -166,7 +172,11 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                         if (overlay) requestFocusSafely(buttonsFr)
                         poke(); true
                     }
-                    Key.DirectionUp, Key.Menu -> { poke(); true }
+                    Key.DirectionUp -> {
+                        if (overlay) requestFocusSafely(iconsFr)
+                        poke(); true
+                    }
+                    Key.Menu -> { poke(); true }
                     else -> false
                 }
             }
@@ -200,15 +210,24 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         AnimatedVisibility(visible = overlay, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0xDD000000))))) {
                 Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 60.dp, top = 120.dp, bottom = 34.dp)) {
-                    if (req.subtitle.isNotBlank()) T(req.subtitle, size = 13.sp, weight = FontWeight.SemiBold, color = Color(0xCCFFFFFF), shadow = ArtShadow)
-                    Spacer(Modifier.height(4.dp))
-                    if (logo != null) {
-                        coil.compose.AsyncImage(
-                            model = logo, contentDescription = title, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                            alignment = Alignment.CenterStart, modifier = Modifier.height(54.dp).widthIn(max = 340.dp),
-                        )
-                    } else {
-                        T(title, size = 30.sp, weight = FontWeight.Bold, shadow = ArtShadow, maxLines = 1)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.weight(1f)) {
+                            if (req.subtitle.isNotBlank()) T(req.subtitle, size = 13.sp, weight = FontWeight.SemiBold, color = Color(0xCCFFFFFF), shadow = ArtShadow)
+                            Spacer(Modifier.height(4.dp))
+                            if (logo != null) {
+                                coil.compose.AsyncImage(
+                                    model = logo, contentDescription = title, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                    alignment = Alignment.CenterStart, modifier = Modifier.height(54.dp).widthIn(max = 340.dp),
+                                )
+                            } else {
+                                T(title, size = 30.sp, weight = FontWeight.Bold, shadow = ArtShadow, maxLines = 1)
+                            }
+                        }
+                        // Round glass icons on the right, as on tvOS (press Up to reach them).
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.onFocusChanged { iconsFocused = it.hasFocus }) {
+                            RoundIconButton(Icons.Filled.ClosedCaption, "Subtitles", iconsFr) { trackMenu = C.TRACK_TYPE_TEXT }
+                            RoundIconButton(Icons.Filled.GraphicEq, "Audio") { trackMenu = C.TRACK_TYPE_AUDIO }
+                        }
                     }
                     Spacer(Modifier.height(16.dp))
                     Scrubber(position, duration, seekLabel)
@@ -216,10 +235,10 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.onFocusChanged { buttonsFocused = it.hasFocus },
                         ) {
-                            PillButton("Audio", Icons.Filled.GraphicEq, { trackMenu = C.TRACK_TYPE_AUDIO }, focusRequester = buttonsFr, height = 34.dp)
-                            PillButton("Subtitles", Icons.Filled.ClosedCaption, { trackMenu = C.TRACK_TYPE_TEXT }, height = 34.dp)
+                            RoundIconButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", buttonsFr) { exo.playWhenReady = !exo.playWhenReady; poke() }
                             PillButton("Start over", Icons.Filled.Replay, { exo.seekTo(0); exo.play(); poke() }, height = 34.dp)
                         }
                         Spacer(Modifier.weight(1f))
@@ -234,13 +253,21 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     }
 
     trackMenu?.let { type ->
+        val back = if (type == C.TRACK_TYPE_TEXT || type == C.TRACK_TYPE_AUDIO) iconsFr else buttonsFr
         val options = trackOptions(exo, type)
         OptionsDialog(
             title = if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitles",
             subtitle = if (options.size <= (if (type == C.TRACK_TYPE_TEXT) 1 else 0)) "This title doesn't offer any others." else null,
             options = options.map { (label, apply) -> MenuOption(label, null) { apply(); trackMenu = null; poke() } },
-            onDismiss = { trackMenu = null; requestFocusSafely(buttonsFr) },
+            onDismiss = { trackMenu = null; requestFocusSafely(back) },
         )
+    }
+}
+
+@Composable
+private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
+    FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 20.dp, tint = Color(0x33FFFFFF), focusedScale = 1.1f, modifier = Modifier.size(40.dp)) {
+        Icon(icon, contentDescription = label, tint = tvTint(), modifier = Modifier.align(Alignment.Center).size(20.dp))
     }
 }
 

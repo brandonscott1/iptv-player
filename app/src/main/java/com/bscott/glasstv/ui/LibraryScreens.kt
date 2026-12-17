@@ -592,17 +592,23 @@ private fun DiscoverRows(rows: List<TmdbRow>, onOpen: (String) -> Unit) {
             item(key = row.id) {
                 val start = if (r == focusedRow) (focusedItem - 1).coerceAtLeast(0) else 0
                 val rowState = rememberLazyListState(initialFirstVisibleItemIndex = start)
+                val ranked = row.id.endsWith("-trending")
                 Column {
-                    T(row.title, size = 16.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(start = G.SafeH, top = 6.dp))
+                    T(if (ranked) (if (row.tv) "Top 10 Series" else "Top 10 Films") else row.title, size = 16.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(start = G.SafeH, top = 6.dp))
                     LazyRow(
                         state = rowState,
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 14.dp, bottom = 10.dp),
                     ) {
-                        itemsIndexed(row.items, key = { _, it -> it.key }) { i, it ->
+                        itemsIndexed(if (ranked) row.items.take(10) else row.items, key = { _, it -> it.key }) { i, it ->
+                            val fr0 = if (r == focusedRow.coerceIn(0, rows.lastIndex) && i == focusedItem.coerceIn(0, row.items.lastIndex)) fr else null
+                            if (ranked) {
+                                RankedPosterCard(i + 1, it, focusRequester = fr0, onFocus = { focusedRow = r; focusedItem = i }) { onOpen(it.key) }
+                                return@itemsIndexed
+                            }
                             val art = rememberCardArt(it)
                             WideCard(
-                                image = art.image, logo = art.logo,
+                                image = art.image, logo = art.logo, titleOnArt = art.needsTitle,
                                 title = it.title,
                                 subtitle = listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "),
                                 focusRequester = if (r == focusedRow.coerceIn(0, rows.lastIndex) && i == focusedItem.coerceIn(0, row.items.lastIndex)) fr else null,

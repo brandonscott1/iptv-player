@@ -39,27 +39,49 @@ fun tmdbPoster(key: String, tv: Boolean, tmdbId: Int?, name: String, year: Strin
     return if (!s.resolved) null else s.art?.poster ?: provider
 }
 
-/** What a TMDB row card shows: [image] (titled backdrop when there is one) and an optional [logo] to overlay. */
-class CardArt(val resolved: Boolean, val image: String?, val logo: String?)
+/** TMDB images for a title (logo, plain/titled backdrops and posters); [resolved] false while still looking. */
+class Titled(val resolved: Boolean, val art: com.bscott.glasstv.data.TitledArt?)
 
 @Composable
-fun rememberCardArt(item: com.bscott.glasstv.data.TmdbRowItem): CardArt {
+fun rememberTitled(tv: Boolean, tmdbId: Int?): Titled {
     val repo = GlassApp.repo
-    fun from(t: com.bscott.glasstv.data.TitledArt?): CardArt = when {
-        t?.titledBackdrop != null -> CardArt(true, t.titledBackdrop, null)
-        t != null -> CardArt(true, t.plainBackdrop ?: item.backdrop ?: item.poster, t.logo)
-        else -> CardArt(true, item.backdrop ?: item.poster, null)
-    }
-    val known = repo.knownTitledArt(item.tv, item.tmdbId)
-    val noTmdb = repo.tmdbKey().isBlank() || com.bscott.glasstv.PreviewMode.enabled
-    val initial = if (known != null || noTmdb) from(known) else CardArt(false, null, null)
-    val state by produceState(initial, item.key, item.tmdbId) {
-        if (value.resolved) return@produceState
+    val known = tmdbId?.let { repo.knownTitledArt(tv, it) }
+    val noTmdb = tmdbId == null || repo.tmdbKey().isBlank() || com.bscott.glasstv.PreviewMode.enabled
+    val initial = if (known != null || noTmdb) Titled(true, known) else Titled(false, null)
+    val state by produceState(initial, tv, tmdbId) {
+        if (value.resolved || tmdbId == null) return@produceState
         delay(120)
-        val quick = withTimeoutOrNull(1_200) { repo.titledArt(item.tv, item.tmdbId) }
-        if (quick != null) { value = from(quick); return@produceState }
-        value = from(null)
-        repo.titledArt(item.tv, item.tmdbId)?.let { value = from(it) }
+        val quick = withTimeoutOrNull(1_200) { repo.titledArt(tv, tmdbId) }
+        if (quick != null) { value = Titled(true, quick); return@produceState }
+        value = Titled(true, null)
+        repo.titledArt(tv, tmdbId)?.let { value = Titled(true, it) }
     }
     return state
 }
+
+/** Wide card: clean scene with the title logo (Apple TV style); titled backdrop if there's no logo. */
+class CardArt(val resolved: Boolean, val image: String?, val logo: String?, val needsTitle: Boolean)
+
+fun wideArt(t: Titled, fallback: String?): CardArt {
+    if (!t.resolved) return CardArt(false, null, null, false)
+    val a = t.art
+    return when {
+        a?.logo != null && (a.plainBackdrop ?: fallback) != null -> CardArt(true, a.plainBackdrop ?: fallback, a.logo, false)
+        a?.titledBackdrop != null -> CardArt(true, a.titledBackdrop, null, false)
+        else -> CardArt(true, a?.plainBackdrop ?: fallback, null, true)
+    }
+}
+
+/** Portrait card: text-free poster with the logo laid over it; the titled poster if there's no logo. */
+fun posterArt(t: Titled, fallback: String?): CardArt {
+    if (!t.resolved) return CardArt(false, null, null, false)
+    val a = t.art
+    return when {
+        a?.logo != null && a.plainPoster != null -> CardArt(true, a.plainPoster, a.logo, false)
+        else -> CardArt(true, a?.titledPoster ?: fallback ?: a?.plainPoster, null, false)
+    }
+}
+
+@Composable
+fun rememberCardArt(item: com.bscott.glasstv.data.TmdbRowItem): CardArt =
+    wideArt(rememberTitled(item.tv, item.tmdbId), item.backdrop ?: item.poster)

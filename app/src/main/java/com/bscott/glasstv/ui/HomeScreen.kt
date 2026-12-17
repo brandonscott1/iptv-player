@@ -1,5 +1,7 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Icon
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -99,7 +101,10 @@ fun HomeScreen(nav: Navigator) {
         rows.row("f-trending")?.items?.take(4)?.forEach { cat.movieByKey[it.key]?.let { m -> repo.tmdbForMovie(m) } }
     }
     val homeRows = remember(rows) {
-        listOf("f-trending", "s-trending", "f-popular", "s-popular", "f-cinema", "f-top").mapNotNull { rows.row(it) }
+        listOf("f-popular", "s-popular", "f-cinema", "f-top").mapNotNull { rows.row(it) }
+    }
+    val top10 = remember(rows) {
+        listOfNotNull(rows.row("f-trending")?.let { "Top 10 Films" to it.items.take(10) }, rows.row("s-trending")?.let { "Top 10 Series" to it.items.take(10) })
     }
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
     val hero = heroes.getOrNull(heroIndex.coerceIn(0, (heroes.size - 1).coerceAtLeast(0)))
@@ -138,21 +143,35 @@ fun HomeScreen(nav: Navigator) {
             }
             if (continueList.isNotEmpty()) shelf("continue", "Continue Watching") {
                 items(continueList, key = { it.key }) { w ->
+                    // Apple-style: clean scene + title logo, and "S1, E2 · 35m" with progress inside the card.
+                    val tv = w.kind == "episode"
+                    val id = (if (tv) cat.seriesByKey[w.refKey]?.tmdbId else cat.movieByKey[w.refKey]?.tmdbId) ?: tmdb[w.refKey]?.id
+                    val art = wideArt(rememberTitled(tv, id), (if (tv) null else tmdb[w.refKey]?.backdrop) ?: w.image)
+                    val left = shortLeft(w.positionMs, w.durationMs)
                     WideCard(
-                        image = w.image, title = w.title, subtitle = w.subtitle,
-                        progress = w.fraction, right = formatMsLeft(w.positionMs, w.durationMs),
+                        image = art.image ?: w.image, logo = art.logo, titleOnArt = art.needsTitle || !art.resolved,
+                        title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(w.title), subtitle = "",
+                        progress = w.fraction, right = if (tv && w.season > 0) "S${w.season}, E${w.episode} · $left" else left,
+                        caption = false,
                     ) { openProgress(nav, cat, w) }
                 }
             }
             if (liveRow.isNotEmpty()) shelf("live", if (favourites.isEmpty()) "On Now" else "Your Channels · On Now") {
                 items(liveRow, key = { it.key }) { ch -> LiveCard(cat, ch, now) { nav.go(Route.Live(ch.key, showList = false)) } }
             }
+            top10.forEach { (title, list) ->
+                shelf("top-$title", title) {
+                    itemsIndexed(list, key = { _, it -> it.key }) { i, it ->
+                        RankedPosterCard(i + 1, it) { nav.go(if (it.tv) Route.SeriesInfo(it.key) else Route.Film(it.key)) }
+                    }
+                }
+            }
             homeRows.forEach { row ->
                 shelf("tmdb-${row.id}", row.title) {
                     items(row.items, key = { it.key }) { it ->
                         val art = rememberCardArt(it)
                         WideCard(
-                            image = art.image, logo = art.logo, title = it.title,
+                            image = art.image, logo = art.logo, titleOnArt = art.needsTitle, title = it.title,
                             subtitle = listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "),
                         ) { nav.go(if (it.tv) Route.SeriesInfo(it.key) else Route.Film(it.key)) }
                     }
@@ -317,6 +336,10 @@ fun WideCard(
     focusRequester: FocusRequester? = null,
     onFocus: () -> Unit = {},
     logo: String? = null,
+    /** Write the title on the artwork (no logo, no titled art). */
+    titleOnArt: Boolean = false,
+    /** Caption under the card (off for Apple-style cards that carry everything inside). */
+    caption: Boolean = true,
     onClick: () -> Unit,
 ) {
     Column(Modifier.width(width)) {
@@ -325,25 +348,58 @@ fun WideCard(
                 T(title, size = 13.sp, color = G.TextFaint, maxLines = 2, modifier = Modifier.padding(10.dp))
             }
             AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (logo != null) {
-                // Plain backdrop: lay the English title logo over it so the card still names the film.
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0x99000000), Color.Transparent), endX = Float.POSITIVE_INFINITY)))
-                AsyncImage(
-                    model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth(0.55f).fillMaxHeight(0.42f),
-                )
+            if (logo != null || (titleOnArt && image != null)) {
+                // Title logo top-left on a soft shade, like Apple TV's cards.
+                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0x8C000000), Color.Transparent), start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset(700f, 420f))))
+                if (logo != null) {
+                    AsyncImage(
+                        model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.TopStart,
+                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp).fillMaxWidth(0.5f).fillMaxHeight(0.34f),
+                    )
+                } else {
+                    T(title.uppercase(), size = 13.sp, weight = FontWeight.Bold, maxLines = 2, shadow = ArtShadow, modifier = Modifier.align(Alignment.TopStart).padding(12.dp).fillMaxWidth(0.6f))
+                }
             }
             if (progress != null) {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(34.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
-                ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp), height = 4.dp, color = Color.White)
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(44.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000)))))
+                Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(5.dp))
+                    ProgressLine(progress, Modifier.width(34.dp), height = 3.dp, color = Color.White)
+                    if (right != null) { Spacer(Modifier.width(7.dp)); T(right, size = 11.sp, weight = FontWeight.Medium, shadow = ArtShadow) }
+                }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            T(title, size = 12.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            if (right != null) T(right, size = 11.sp, color = G.TextFaint)
+        if (caption) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(title, size = 12.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (right != null && progress == null) T(right, size = 11.sp, color = G.TextFaint)
+            }
+            if (subtitle.isNotBlank()) T(subtitle, size = 11.sp, color = G.TextDim)
         }
-        if (subtitle.isNotBlank()) T(subtitle, size = 11.sp, color = G.TextDim)
+    }
+}
+
+/** Apple-style "Top 10" card: text-free poster, big rank number, logo and genre at the bottom. */
+@Composable
+fun RankedPosterCard(rank: Int, item: com.bscott.glasstv.data.TmdbRowItem, focusRequester: FocusRequester? = null, onFocus: () -> Unit = {}, onClick: () -> Unit) {
+    val art = posterArt(rememberTitled(item.tv, item.tmdbId), item.poster)
+    FocusCard(onClick = onClick, onFocus = onFocus, focusRequester = focusRequester, style = FocusStyle.Lift, corner = 12.dp, tint = G.Chip, modifier = Modifier.width(140.dp).height(210.dp)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            T(item.title, size = 13.sp, color = G.TextFaint, maxLines = 3, modifier = Modifier.padding(10.dp))
+        }
+        AsyncImage(model = art.image, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(100.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
+        T(rank.toString(), size = 40.sp, weight = FontWeight.Bold, shadow = ArtShadow, modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 2.dp))
+        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (art.logo != null) {
+                AsyncImage(model = art.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth(0.9f).height(40.dp))
+            } else if (art.resolved && art.image == item.poster) {
+                Unit // provider/titled poster already carries its title
+            }
+            item.genre?.let { Spacer(Modifier.height(4.dp)); T(it, size = 11.sp, weight = FontWeight.Medium, color = Color(0xCCFFFFFF), shadow = ArtShadow) }
+        }
     }
 }
 
@@ -446,4 +502,10 @@ internal fun openProgress(nav: Navigator, cat: Catalogue, w: WatchProgress) {
     } else {
         nav.go(Route.SeriesInfo(w.refKey))
     }
+}
+
+/** "35m" / "1h 12m" left. */
+internal fun shortLeft(positionMs: Long, durationMs: Long): String {
+    val m = ((durationMs - positionMs) / 60_000).coerceAtLeast(1)
+    return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
 }

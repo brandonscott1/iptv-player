@@ -76,10 +76,13 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         val plain = best(d.optJSONArray("backdrops"), null)?.str("file_path")
         val logos = d.optJSONArray("logos")
         val logo = (best(logos, "en"))?.str("file_path")
+        val posters = d.optJSONArray("posters")
         return TitledArt(
             titledBackdrop = titled?.let { IMG + "w780" + it },
             plainBackdrop = plain?.let { IMG + "w780" + it },
             logo = logo?.let { IMG + "w300" + it },
+            plainPoster = best(posters, null)?.str("file_path")?.let { IMG + "w342" + it },
+            titledPoster = best(posters, "en")?.str("file_path")?.let { IMG + "w342" + it },
         )
     }
 
@@ -114,6 +117,9 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
             poster = o.str("poster_path")?.let { IMG + "w342" + it },
             backdrop = o.str("backdrop_path")?.let { IMG + "w780" + it },
             rating = if (vote > 0) "%.1f".format(vote) else null,
+            genreIds = o.optJSONArray("genre_ids")?.let { a -> (0 until a.length()).map { a.optInt(it) } }
+                ?: o.optJSONArray("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optInt("id") } }
+                ?: emptyList(),
         )
     }
 

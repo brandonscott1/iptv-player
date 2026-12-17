@@ -10,6 +10,7 @@ data class TmdbListItem(
     val poster: String?,
     val backdrop: String?,
     val rating: String?,
+    val genreIds: List<Int> = emptyList(),
 )
 
 /** Which TMDB list a row comes from and how often it's refreshed. */
@@ -33,12 +34,20 @@ data class TmdbRowItem(
     val rating: String?,
     val poster: String?,
     val backdrop: String?,
+    val genre: String? = null,
 )
 
 data class TmdbRow(val id: String, val title: String, val tv: Boolean, val items: List<TmdbRowItem>)
 
 /** Backdrop with the title on it, or a plain backdrop and a logo to overlay. */
-data class TitledArt(val titledBackdrop: String?, val plainBackdrop: String?, val logo: String?)
+data class TitledArt(
+    val titledBackdrop: String?,
+    val plainBackdrop: String?,
+    val logo: String?,
+    /** Poster without text (Apple-style cards put the logo over it). */
+    val plainPoster: String? = null,
+    val titledPoster: String? = null,
+)
 
 /** TMDB artwork for a library title. */
 data class TmdbArt(val poster: String?, val backdrop: String?)
@@ -54,7 +63,13 @@ data class TmdbRows(
 }
 
 /** Raw list results, before matching against the library. */
-data class TmdbLists(val defs: List<TmdbRowDef> = emptyList(), val items: Map<String, List<TmdbListItem>> = emptyMap(), val updatedAt: Long = 0)
+data class TmdbLists(
+    val defs: List<TmdbRowDef> = emptyList(),
+    val items: Map<String, List<TmdbListItem>> = emptyMap(),
+    val updatedAt: Long = 0,
+    /** "m28" / "t18" → genre name. */
+    val genres: Map<String, String> = emptyMap(),
+)
 
 object TmdbRowDefs {
     private const val HOUR = 60 * 60 * 1000L
@@ -145,7 +160,8 @@ fun buildTmdbRows(lists: TmdbLists, matcher: LibraryMatcher, minItems: Int = 4, 
             }
             art.putIfAbsent(key, TmdbArt(t.poster, t.backdrop))
             if (!seen.add(key) || items.size >= maxItems) continue
-            items.add(TmdbRowItem(key, def.tv, t.id, t.title.ifBlank { name }, t.year ?: year, t.rating, t.poster, t.backdrop))
+            val genre = t.genreIds.firstNotNullOfOrNull { lists.genres[(if (def.tv) "t" else "m") + it] }
+            items.add(TmdbRowItem(key, def.tv, t.id, t.title.ifBlank { name }, t.year ?: year, t.rating, t.poster, t.backdrop, genre))
         }
         if (items.size >= minItems) (if (def.tv) series else films).add(TmdbRow(def.id, def.title, def.tv, items))
     }

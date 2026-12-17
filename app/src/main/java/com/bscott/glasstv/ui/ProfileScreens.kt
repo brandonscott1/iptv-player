@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.ui.graphics.lerp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,8 +69,21 @@ private val avatarColours = listOf(
 private const val MAX_PROFILES = 6
 
 @Composable
-fun Avatar(profile: Profile, size: Dp, modifier: Modifier = Modifier, round: Boolean = false) {
-    val (a, b) = avatarColours[profile.colour.mod(avatarColours.size)]
+fun Avatar(profile: Profile, size: Dp, modifier: Modifier = Modifier, round: Boolean = false, pastel: Boolean = false) {
+    val (a0, b0) = avatarColours[profile.colour.mod(avatarColours.size)]
+    if (pastel) {
+        // Apple-style: soft pastel circle, initial in the profile colour.
+        Box(
+            modifier.size(size).clip(CircleShape).background(lerp(a0, Color.White, 0.62f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalOnLight provides false) {
+                T(profile.name.trim().take(1).uppercase().ifEmpty { "?" }, size = (size.value * 0.44f).sp, weight = FontWeight.Bold, color = b0)
+            }
+        }
+        return
+    }
+    val a = a0; val b = b0
     val shape = if (round) CircleShape else RoundedCornerShape(size * 0.24f)
     Box(
         modifier
@@ -131,21 +145,27 @@ fun ProfilesScreen(nav: Navigator) {
         }
     }
 
-    val art = cat.series.firstOrNull { it.backdrop != null }?.backdrop
-    FrostedBackdrop(art, scrims = listOf(androidx.compose.ui.graphics.SolidColor(Color(0xCC0B0D12)))) {
+    // Soft daylight gradient like tvOS's profile picker, instead of artwork.
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.linearGradient(
+                listOf(Color(0xFFE9C9A6), Color(0xFF9DB7D8), Color(0xFF4F7FC0), Color(0xFF2D5FA8)),
+                start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                end = androidx.compose.ui.geometry.Offset(1900f, 1100f),
+            )
+        )
+    ) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = G.SafeH, vertical = G.SafeV),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth()) {
-                T("GlassTV", size = 16.sp, weight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Clock()
             }
             Spacer(Modifier.weight(1f))
-            T(if (manage) "Manage profiles" else "Who's watching?", size = 32.sp, weight = FontWeight.SemiBold)
-            Spacer(Modifier.height(28.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+            if (manage) { T("Manage profiles", size = 22.sp, weight = FontWeight.SemiBold, shadow = ArtShadow); Spacer(Modifier.height(24.dp)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(30.dp)) {
                 profiles.forEach { p ->
                     ProfileTile(
                         title = p.name,
@@ -156,19 +176,19 @@ fun ProfilesScreen(nav: Navigator) {
                             p.locked -> Icons.Filled.Lock
                             else -> null
                         },
-                    ) { Avatar(p, 96.dp) }
+                    ) { Avatar(p, 104.dp, pastel = true) }
                 }
                 if (profiles.size < MAX_PROFILES) {
                     ProfileTile(title = "Add profile", onClick = { nav.go(Route.ProfileEdit(null)) }) {
                         Box(
-                            Modifier.size(96.dp).clip(RoundedCornerShape(23.dp)).background(Color(0xFF262B35)),
+                            Modifier.size(104.dp).clip(CircleShape).background(Color(0x40FFFFFF)),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Add, contentDescription = null, tint = tvTint(), modifier = Modifier.size(40.dp)) }
+                        ) { Icon(Icons.Filled.Add, contentDescription = null, tint = Color(0xFF1E3E6E), modifier = Modifier.size(44.dp)) }
                     }
                 }
             }
-            Spacer(Modifier.height(34.dp))
-            ActionButton(if (manage) "Done" else "Manage profiles", null, { manage = !manage })
+            Spacer(Modifier.height(40.dp))
+            PillButton(if (manage) "Done" else "Manage profiles", null, { manage = !manage }, height = 34.dp)
             Spacer(Modifier.weight(1f))
         }
     }
@@ -197,9 +217,11 @@ private fun ProfileTile(
     art: @Composable () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 24.dp, style = FocusStyle.Lift, tint = Color.Transparent, focusedScale = 1.12f) {
+        var focused by remember { mutableStateOf(false) }
+        FocusCard(onClick = onClick, focusRequester = focusRequester, corner = 60.dp, style = FocusStyle.Lift, tint = Color.Transparent, focusedScale = 1.16f, onFocusChange = { focused = it }) {
             Box {
                 art()
+                if (focused) Box(Modifier.matchParentSize().border(3.dp, Color.White, CircleShape))
                 if (badge != null) {
                     Box(
                         Modifier.align(Alignment.BottomEnd).padding(6.dp).size(24.dp).clip(CircleShape).background(Color(0xB30B0D12)),
@@ -208,8 +230,8 @@ private fun ProfileTile(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        T(title, size = 14.sp, weight = FontWeight.Medium)
+        Spacer(Modifier.height(12.dp))
+        T(title, size = 14.sp, weight = FontWeight.SemiBold, shadow = ArtShadow)
     }
 }
 
