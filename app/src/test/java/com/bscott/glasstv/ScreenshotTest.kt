@@ -93,6 +93,7 @@ class ScreenshotTest {
 
     private fun drawable(model: String): Drawable {
         val ctx = RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
         val path = model.removePrefix("art://")
         val stream = javaClass.classLoader!!.getResourceAsStream("art/$path.jpg")
             ?: javaClass.classLoader!!.getResourceAsStream("art/$path.png")
@@ -273,7 +274,7 @@ class ScreenshotTest {
     private fun shot(name: String, content: @Composable () -> Unit) {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = G.Accent, background = G.Bg, surface = G.Bg)) {
-                Box(Modifier.fillMaxSize().background(G.Bg)) { content() }
+                com.bscott.glasstv.ui.CalmScrolling { Box(Modifier.fillMaxSize().background(G.Bg)) { content() } }
             }
         }
         repeat(3) {
@@ -319,7 +320,7 @@ class ScreenshotTest {
         val k = ChannelMatcher.vodKey("Sintel", "2010")
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = G.Accent, background = G.Bg, surface = G.Bg)) {
-                Box(Modifier.fillMaxSize().background(G.Bg)) { FilmDetailScreen(nav(Route.Film(k)), k) }
+                com.bscott.glasstv.ui.CalmScrolling { Box(Modifier.fillMaxSize().background(G.Bg)) { FilmDetailScreen(nav(Route.Film(k)), k) } }
             }
         }
         repeat(3) { compose.waitForIdle(); Thread.sleep(400) }

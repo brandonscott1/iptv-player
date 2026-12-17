@@ -119,7 +119,7 @@ fun GlassTvApp() {
     }
     val holder = rememberSaveableStateHolder()
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = G.Accent, background = G.Bg, surface = G.Bg)) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = G.Accent, background = G.Bg, surface = G.Bg)) { CalmScrolling {
         Box(Modifier.fillMaxSize().background(G.Bg)) {
             BackHandler(enabled = nav.canGoBack) {
                 nav.back()?.let { holder.removeState(it) }
@@ -150,7 +150,7 @@ fun GlassTvApp() {
             NoticeHost(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV + 34.dp, end = G.SafeH).widthIn(max = 460.dp))
         }
     }
-}
+}}
 
 /** Shows failover notices ("Provider A failed – switched to Provider B") for a few seconds. */
 @Composable
