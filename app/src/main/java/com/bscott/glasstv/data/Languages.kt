@@ -26,7 +26,7 @@ object Languages {
         "mk" to "Macedonian", "si" to "Slovenian", "bd" to "Bangla", "lk" to "Sri Lankan", "np" to "Nepali",
         "th" to "Thai", "vn" to "Vietnamese", "my" to "Malaysian", "id" to "Indonesian", "carib" to "Caribbean",
         "so" to "Somali", "et" to "Ethiopian", "ng" to "Nigerian", "za" to "South African", "il" to "Israeli",
-        "am" to "Armenian", "ge" to "Georgian", "az" to "Azerbaijani", "kz" to "Kazakh", "lt" to "Lithuanian",
+        "nordic" to "Nordic", "asia" to "Asian", "am" to "Armenian", "ge" to "Georgian", "az" to "Azerbaijani", "kz" to "Kazakh", "lt" to "Lithuanian",
         "lv" to "Latvian", "ee" to "Estonian", "mt" to "Maltese", "cy" to "Cypriot", "lu" to "Luxembourg",
     )
 
@@ -67,6 +67,7 @@ object Languages {
         w("th", "thai", "thailand"); w("vn", "vietnam", "vietnamese"); w("my", "malaysia", "malay")
         w("id", "indonesia", "indonesian"); w("carib", "caribbean"); w("so", "somali", "somalia")
         w("am", "armenia", "armenian"); w("ge", "georgia", "georgian")
+        w("nordic", "nordic", "scandinavian", "scandi"); w("asia", "asia", "asian", "kdrama", "anime")
     }
 
     private val leadingToken = Regex("""^[\W_]*([A-Za-z]{2,6}(?:-[A-Za-z]{2})?)(?=$|[\W_])(.?)""")

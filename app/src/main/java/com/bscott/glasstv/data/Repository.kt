@@ -102,7 +102,7 @@ class Repository(private val context: Context) {
         // Language of each distinct category, worked out once per filter pass.
         val langOf = HashMap<String?, Boolean>()
         fun langHidden(cat: String?): Boolean =
-            h.langs.isNotEmpty() && langOf.getOrPut(cat) { Languages.detect(cat) in h.langs }
+            h.langs.isNotEmpty() && langOf.getOrPut(cat) { h.langHidden(Languages.detect(cat)) }
         val channels = c.channels.filter { it.key !in h.channels && !h.group(Hidden.LIVE, it.group) && !langHidden(it.group) }
         val movies = c.movies.filter { !h.group(Hidden.FILMS, it.category) && !langHidden(it.category) }
         val series = c.series.filter { !h.group(Hidden.SERIES, it.category) && !langHidden(it.category) }

@@ -20,11 +20,22 @@ data class Hidden(
     val isEmpty: Boolean get() = channels.isEmpty() && groups.isEmpty() && langs.isEmpty()
     fun group(kind: String, name: String?) = name != null && groupKey(kind, name) in groups
 
+    /** English only on: every non-English language is hidden, including ones detected later. */
+    val englishOnly: Boolean get() = ENGLISH_ONLY in langs
+
+    /**
+     * Whether a language (Languages code) is hidden. With English only, everything except
+     * English and untagged is hidden unless re-shown ("+code"); any code can also be hidden directly.
+     */
+    fun langHidden(code: String): Boolean =
+        code in langs || (englishOnly && code !in Languages.ENGLISH && code != Languages.NONE && "+$code" !in langs)
+
     companion object {
         const val LIVE = "live"
         const val FILMS = "films"
         const val SERIES = "series"
         fun groupKey(kind: String, name: String) = "$kind:$name"
+        const val ENGLISH_ONLY = "*"
     }
 }
 
@@ -285,8 +296,25 @@ class Store(private val context: Context) {
     private fun readHidden() = Hidden(
         channels = prefs.getStringSet("hiddenChannels", emptySet())!!.toSet(),
         groups = prefs.getStringSet("hiddenGroups", emptySet())!!.toSet(),
-        langs = prefs.getStringSet("hiddenLangs", emptySet())!!.toSet(),
+        langs = prefs.getStringSet("hiddenLangs", emptySet())!!.toSet().let { l ->
+            // Before English only was a setting, it saved the list of languages found at the time.
+            // A list of several languages with no English in it is that: turn it into the setting.
+            if (Hidden.ENGLISH_ONLY !in l && l.size >= 5 && l.none { it in Languages.ENGLISH }) setOf(Hidden.ENGLISH_ONLY) else l
+        },
     )
+
+    /** Languages screen: show or hide one language. */
+    fun toggleLanguage(code: String) {
+        val h = _hidden.value
+        val now = h.langs.toMutableSet()
+        val hidden = h.langHidden(code)
+        if (h.englishOnly && code !in Languages.ENGLISH && code != Languages.NONE) {
+            if (hidden) now.add("+$code") else now.remove("+$code")
+        } else {
+            if (hidden) now.remove(code) else now.add(code)
+        }
+        setHiddenLanguages(now)
+    }
 
     fun setHiddenLanguages(langs: Set<String>) {
         prefs.edit().putStringSet("hiddenLangs", langs).apply()

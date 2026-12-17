@@ -89,10 +89,7 @@ fun LanguagesScreen(nav: Navigator) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(
                 "English only", Icons.Outlined.Language,
-                onClick = {
-                    val all = stats.orEmpty().map { it.code }.toSet()
-                    store.setHiddenLanguages(all - Languages.ENGLISH - Languages.NONE)
-                },
+                onClick = { store.setHiddenLanguages(setOf(com.bscott.glasstv.data.Hidden.ENGLISH_ONLY)) },
                 focusRequester = firstFr,
             )
             PillButton("Show all languages", Icons.Outlined.Visibility, { store.setHiddenLanguages(emptySet()) })
@@ -104,9 +101,9 @@ fun LanguagesScreen(nav: Navigator) {
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(list, key = { it.code }) { st ->
-                    val isHidden = st.code in hidden.langs
+                    val isHidden = hidden.langHidden(st.code)
                     FocusCard(
-                        onClick = { store.setHiddenLanguages(if (isHidden) hidden.langs - st.code else hidden.langs + st.code) },
+                        onClick = { store.toggleLanguage(st.code) },
                         focusedScale = 1.02f, corner = 12.dp,
                         modifier = Modifier.fillMaxWidth().height(46.dp),
                     ) {

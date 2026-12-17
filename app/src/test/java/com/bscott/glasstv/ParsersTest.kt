@@ -198,5 +198,13 @@ class ParsersTest {
         assertEquals("ar", Languages.detect("أفلام أجنبية 2026"))
         assertEquals("ru", Languages.detect("Русские фильмы"))
         assertEquals(Languages.NONE, Languages.detect("Action 2026"))
+        assertEquals("nordic", Languages.detect("NORDIC FILM NEW RELEASE"))
+        assertEquals("in", Languages.detect("IN - PUNJABI"))
+        val h = com.bscott.glasstv.data.Hidden(langs = setOf(com.bscott.glasstv.data.Hidden.ENGLISH_ONLY))
+        assertEquals(true, h.langHidden("ar"))
+        assertEquals(true, h.langHidden("nordic"))
+        assertEquals(false, h.langHidden("uk"))
+        assertEquals(false, h.langHidden(Languages.NONE))
+        assertEquals(false, h.copy(langs = h.langs + "+nordic").langHidden("nordic"))
     }
 }

@@ -1,5 +1,6 @@
 package com.bscott.glasstv.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -161,11 +162,14 @@ fun HiddenScreen(nav: Navigator) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                     items(names, key = { it }) { name ->
                         val isHidden = hidden.group(kind, name)
+                        val lang = remember(name) { com.bscott.glasstv.data.Languages.detect(name) }
+                        val byLanguage = !isHidden && hidden.langHidden(lang)
                         ToggleRow(
                             label = com.bscott.glasstv.data.ChannelMatcher.cleanLabel(name),
                             detail = counts[kind]?.get(name)?.let { "$it" },
-                            hidden = isHidden,
-                        ) { store.setGroupHidden(kind, name, !isHidden) }
+                            hidden = isHidden || byLanguage,
+                            status = if (byLanguage) "Hidden · " + com.bscott.glasstv.data.Languages.label(lang) else null,
+                        ) { if (byLanguage) nav.go(Route.Languages) else store.setGroupHidden(kind, name, !isHidden) }
                     }
                 }
             }
@@ -183,6 +187,7 @@ private fun ToggleRow(
     label: String,
     detail: String?,
     hidden: Boolean,
+    status: String? = null,
     leading: (@Composable () -> Unit)? = null,
     onToggle: () -> Unit,
 ) {
@@ -196,7 +201,8 @@ private fun ToggleRow(
             detail?.let { T(it, size = 12.sp, color = G.TextFaint, modifier = Modifier.padding(end = 16.dp)) }
             Box(Modifier.size(8.dp).clip(CircleShape).background(if (hidden) G.Live else Color(0xFF39C07A)))
             Spacer(Modifier.width(8.dp))
-            T(if (hidden) "Hidden" else "Shown", size = 12.sp, weight = FontWeight.SemiBold, color = G.TextDim, modifier = Modifier.width(54.dp))
+            T(status ?: if (hidden) "Hidden" else "Shown", size = 12.sp, weight = FontWeight.SemiBold, color = G.TextDim, modifier = Modifier.widthIn(min = 54.dp))
+            Spacer(Modifier.width(6.dp))
             Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = null, tint = tvTint(), modifier = Modifier.size(18.dp))
         }
     }
