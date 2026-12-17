@@ -536,7 +536,9 @@ class Repository(private val context: Context) {
     // ---------------------------------------------------------------- online subtitles
 
     private val wyzie by lazy { WyzieClient(cache) }
-    val hasSubtitleKey: Boolean get() = store.wyzieKey.isNotBlank()
+    /** Key typed in Settings if any, else the one built in from the WYZIE_API_KEY GitHub secret. */
+    fun wyzieKey(): String = store.wyzieKey.ifBlank { com.bscott.glasstv.BuildConfig.WYZIE_KEY }
+    val hasSubtitleKey: Boolean get() = wyzieKey().isNotBlank()
 
     /** Two-letter code for the profile's subtitle language (English if none). */
     fun subtitleLanguage(): String {
@@ -547,7 +549,7 @@ class Repository(private val context: Context) {
 
     /** Subtitles for a film ("movie") or an episode, best first. Throws with a readable message. */
     suspend fun onlineSubtitles(kind: String, refKey: String, season: Int, episode: Int): List<OnlineSub> = withContext(Dispatchers.IO) {
-        val key = store.wyzieKey.ifBlank { throw java.io.IOException("Add a Wyzie Subs key in Settings") }
+        val key = wyzieKey().ifBlank { throw java.io.IOException("Add a Wyzie Subs key in Settings") }
         val tv = kind == "episode"
         val cat = _catalogue.value
         val tmdbId = if (tv) cat.seriesByKey[refKey]?.let { s -> s.tmdbId ?: _tmdb.value[s.key]?.id ?: runCatching { tmdbForSeries(s) }.getOrNull()?.id }

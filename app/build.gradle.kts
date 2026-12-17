@@ -18,6 +18,9 @@ android {
         // TMDB key comes from the TMDB_API_KEY GitHub secret (empty locally / in tests).
         val tmdbKey = (System.getenv("TMDB_API_KEY") ?: "").replace("\"", "").trim()
         buildConfigField("String", "TMDB_KEY", "\"$tmdbKey\"")
+        // Wyzie Subs key from the WYZIE_API_KEY GitHub secret (Settings can override it on the TV).
+        val wyzieKey = (System.getenv("WYZIE_API_KEY") ?: "").replace("\"", "").trim()
+        buildConfigField("String", "WYZIE_KEY", "\"$wyzieKey\"")
         // In-app updates come from this repo's "latest" release.
         buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "brandonscott1/iptv-player"}\"")
     }

@@ -55,8 +55,10 @@ jobs:
       - name: Build APK
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          WYZIE_API_KEY: ${{ secrets.WYZIE_API_KEY }}
         run: |
           if [ -n "$TMDB_API_KEY" ]; then echo "TMDB key: present (${#TMDB_API_KEY} characters)"; else echo "TMDB key: MISSING - add the TMDB_API_KEY repository secret"; fi
+          if [ -n "$WYZIE_API_KEY" ]; then echo "Wyzie key: present (${#WYZIE_API_KEY} characters)"; else echo "Wyzie key: not set (optional - WYZIE_API_KEY secret)"; fi
           ./gradlew --no-daemon assembleRelease
       - name: Rename APK
         run: |

@@ -289,7 +289,11 @@ fun SettingsScreen(nav: Navigator) {
         Spacer(Modifier.height(16.dp))
         FieldRow("TMDB artwork", tmdbStatus) { tmdbEditing = true }
         Spacer(Modifier.height(8.dp))
-        FieldRow("Online subtitles", if (repo.store.wyzieKey.isBlank()) "Not set up · add a Wyzie Subs key" else "Wyzie Subs key added") { wyzieEditing = true }
+        FieldRow("Online subtitles", when {
+            repo.store.wyzieKey.isNotBlank() -> "Wyzie Subs key entered on this TV"
+            com.bscott.glasstv.BuildConfig.WYZIE_KEY.isNotBlank() -> "Wyzie Subs key built into the app"
+            else -> "Not set up · add a Wyzie Subs key"
+        }) { wyzieEditing = true }
         Spacer(Modifier.height(8.dp))
         val tmdbRows by repo.tmdbRows.collectAsState()
         val rowsBusy by repo.tmdbRowsBusy.collectAsState()
@@ -345,7 +349,7 @@ fun SettingsScreen(nav: Navigator) {
 
     if (wyzieEditing) {
         TextInputDialog(
-            label = "Wyzie Subs API key (free from sub.wyzie.io/redeem)",
+            label = "Wyzie Subs API key (leave empty to use the built-in one)",
             initial = repo.store.wyzieKey,
             keyboardType = KeyboardType.Text,
             onDone = { repo.store.wyzieKey = it; wyzieEditing = false },
