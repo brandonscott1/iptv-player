@@ -79,6 +79,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var finished by remember { mutableStateOf(false) }
 
     fun save(markWatched: Boolean = false) {
+        if (req.kind == "catchup") return // archives expire: not for Continue Watching
         val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         val pos = if (markWatched) dur else exo.currentPosition.coerceIn(0, dur)
         if (pos < 5_000 && !markWatched) return

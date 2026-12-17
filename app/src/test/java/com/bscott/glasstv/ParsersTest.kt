@@ -207,4 +207,19 @@ class ParsersTest {
         assertEquals(false, h.langHidden(Languages.NONE))
         assertEquals(false, h.copy(langs = h.langs + "+nordic").langHidden("nordic"))
     }
+
+    @Test
+    fun catchupUrls() {
+        val x = com.bscott.glasstv.data.XtreamClient
+        val parts = x.liveParts("http://host.example:8080/live/user/p%23ss/1234.m3u8")!!
+        assertEquals("1234", parts.streamId)
+        // 20:00 UTC = 21:00 in Amsterdam in winter
+        val start = 1_765_828_800_000L // 2025-12-15T20:00:00Z
+        assertEquals(
+            "http://host.example:8080/timeshift/user/p%23ss/65/2025-12-15:21-00/1234.ts",
+            x.timeshiftUrl(parts, start, 65, java.util.TimeZone.getTimeZone("Europe/Amsterdam")),
+        )
+        assertEquals("99", x.liveParts("http://h.example/u/p/99")!!.streamId)
+        assertEquals(null, x.liveParts("http://h.example/movie/u/p/99.mp4"))
+    }
 }

@@ -259,6 +259,27 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
         const val HOUR = 60 * 60 * 1000L
         const val CACHE_MS = 12 * HOUR
 
+        /** Server, login and stream id of an Xtream-style live URL (…/live/u/p/123.ts or …/u/p/123). */
+        data class LiveParts(val base: String, val user: String, val pass: String, val streamId: String)
+
+        private val LIVE_URL = Regex("^(https?://[^/]+(?:/[^/]+)*?)/live/([^/]+)/([^/]+)/(\\d+)(?:\\.[A-Za-z0-9]+)?$")
+        private val SHORT_LIVE_URL = Regex("^(https?://[^/]+)/([^/]+)/([^/]+)/(\\d+)(?:\\.(?:ts|m3u8))?$")
+
+        fun liveParts(url: String): LiveParts? {
+            val m = LIVE_URL.find(url) ?: SHORT_LIVE_URL.find(url) ?: return null
+            val (b, u, p, id) = m.destructured
+            return LiveParts(b, u, p, id)
+        }
+
+        /**
+         * Catch-up ("timeshift") address for a past programme: the start is written in the
+         * provider's own time zone (server_info.timezone), as Xtream servers expect.
+         */
+        fun timeshiftUrl(parts: LiveParts, startMs: Long, minutes: Int, zone: java.util.TimeZone): String {
+            val f = java.text.SimpleDateFormat("yyyy-MM-dd:HH-mm", java.util.Locale.US).apply { timeZone = zone }
+            return "${parts.base}/timeshift/${parts.user}/${parts.pass}/$minutes/${f.format(java.util.Date(startMs))}/${parts.streamId}.ts"
+        }
+
         fun pathSafe(s: String): String = s
             .replace("%", "%25").replace("#", "%23").replace("?", "%3F")
             .replace("/", "%2F").replace(" ", "%20")

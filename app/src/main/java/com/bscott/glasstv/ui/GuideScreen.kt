@@ -27,6 +27,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -74,7 +76,8 @@ fun GuideScreen(nav: Navigator) {
 
     var windowStart by rememberSaveable { mutableLongStateOf(floorHalfHour(System.currentTimeMillis())) }
     val windowEnd = windowStart + WINDOW
-    val minStart = floorHalfHour(now) - 4 * HALF_HOUR
+    // A day back: past programmes on catch-up channels can be watched from the start.
+    val minStart = floorHalfHour(now) - 48 * HALF_HOUR
     val maxStart = floorHalfHour(now) + 44 * HALF_HOUR
 
     var selectedKey by rememberSaveable { mutableStateOf(repo.store.lastChannelKey) }
@@ -106,12 +109,26 @@ fun GuideScreen(nav: Navigator) {
         windowStart = (windowStart + dir * HALF_HOUR).coerceIn(minStart, maxStart)
     }
 
+    val scope = rememberCoroutineScope()
     fun open(ch: Channel, p: Programme?) {
         val t = System.currentTimeMillis()
-        if (p == null || (p.start <= t && p.end > t) || p.end <= t) {
-            nav.go(Route.Live(ch.key, showList = false))
-        } else {
-            notice = "${p.title} starts at ${hhmm(p.start)}"
+        when {
+            p == null || (p.start <= t && p.end > t) -> nav.go(Route.Live(ch.key, showList = false))
+            p.end <= t && !ch.catchup -> notice = "Catch-up isn't available on ${ch.name}"
+            p.end <= t -> scope.launch {
+                val sources = repo.catchupSources(ch, p)
+                if (sources.isEmpty()) { notice = "Catch-up isn't available on ${ch.name}"; return@launch }
+                nav.go(
+                    Route.Play(
+                        PlayRequest(
+                            progressKey = "cu:${ch.key}:${p.start}", kind = "catchup", title = p.title,
+                            subtitle = "Catch-up · ${ch.name} · ${dayLabel(p.start)} ${hhmm(p.start)}",
+                            image = ch.logo, sources = sources, refKey = ch.key,
+                        )
+                    )
+                )
+            }
+            else -> notice = "${p.title} starts at ${hhmm(p.start)}"
         }
     }
 
@@ -217,6 +234,9 @@ private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, 
                 T("$time${ch.number}  ${ch.name}", size = 13.sp, color = G.TextDim)
             }
             T(notice ?: p?.desc ?: "", size = 12.sp, color = if (notice != null) G.Accent else G.Text, maxLines = 2)
+            if (notice == null && ch != null && p != null && p.end <= now) {
+                T(if (ch.catchup) "OK  Watch from the start (catch-up)" else "Catch-up isn't available on this channel", size = 11.sp, color = G.TextDim)
+            }
         }
         if (ch != null) {
             Spacer(Modifier.width(16.dp))
@@ -339,4 +359,15 @@ private fun GuideCell(
             )
         }
     }
+}
+
+/** "Today", "Yesterday" or a short weekday, for catch-up subtitles. */
+private fun dayLabel(t: Long): String {
+    val cal = java.util.Calendar.getInstance()
+    val today = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+    cal.timeInMillis = t
+    val day = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+    cal.timeInMillis = System.currentTimeMillis(); cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+    val yest = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+    return when (day) { today -> "Today"; yest -> "Yesterday"; else -> java.text.SimpleDateFormat("EEE", java.util.Locale.UK).format(java.util.Date(t)) }
 }

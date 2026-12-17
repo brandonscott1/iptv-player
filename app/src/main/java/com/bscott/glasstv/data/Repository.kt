@@ -769,6 +769,33 @@ class Repository(private val context: Context) {
     }
 
     /** Applies a stream-test fix (streaming address / live format) to a provider's stream URL. */
+    // ---- Catch-up ----
+
+    private val serverZones = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Catch-up copies of a past programme, one per source that supports it (failover order kept). */
+    suspend fun catchupSources(ch: Channel, p: Programme): List<StreamSource> = withContext(Dispatchers.IO) {
+        val minutes = (((p.end - p.start) + 59_999) / 60_000).toInt() + 5
+        ch.sources.mapNotNull { s ->
+            val parts = XtreamClient.liveParts(s.url) ?: return@mapNotNull null
+            s.copy(url = XtreamClient.timeshiftUrl(parts, p.start, minutes, serverZone(s, parts)))
+        }
+    }
+
+    /** The provider's time zone from player_api's server_info (cached); the device's if unknown. */
+    private fun serverZone(s: StreamSource, parts: XtreamClient.Companion.LiveParts): java.util.TimeZone {
+        val id = serverZones.getOrPut(s.providerId) {
+            fun plain(x: String) = runCatching { java.net.URLDecoder.decode(x.replace("+", "%2B"), "UTF-8") }.getOrDefault(x)
+            fun enc(x: String) = java.net.URLEncoder.encode(x, "UTF-8")
+            val url = "${parts.base}/player_api.php?username=${enc(plain(parts.user))}&password=${enc(plain(parts.pass))}"
+            runCatching {
+                org.json.JSONObject(cache.fetch(url, s.userAgent, XtreamClient.CACHE_MS).readText())
+                    .optJSONObject("server_info")?.optString("timezone")
+            }.getOrNull()?.trim().orEmpty()
+        }
+        return if (id.isEmpty()) java.util.TimeZone.getDefault() else java.util.TimeZone.getTimeZone(id)
+    }
+
     fun rewriteStreamUrl(providerId: String, url: String): String {
         val cfg = store.providers.value.firstOrNull { it.id == providerId } ?: return url
         if (cfg.type != ProviderType.XTREAM) return url
