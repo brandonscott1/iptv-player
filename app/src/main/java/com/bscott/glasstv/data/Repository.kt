@@ -882,6 +882,36 @@ class Repository(private val context: Context) {
         if (films.isEmpty() && series.isEmpty()) null else PersonResults(p.name, films, series)
     }
 
+    // ---------------------------------------------------------------- X-Ray (cast in the player)
+
+    private var previewCast: List<CastMember>? = null
+    fun setCastForPreview(list: List<CastMember>) { previewCast = list }
+
+    /** Cast of what's playing: a film ("movie") or an episode (with its guest stars). */
+    suspend fun castFor(kind: String, refKey: String, season: Int, episode: Int): List<CastMember> = withContext(Dispatchers.IO) {
+        previewCast?.let { return@withContext it }
+        val client = tmdbClient() ?: return@withContext emptyList()
+        val tv = kind == "episode"
+        val cat = _catalogue.value
+        val id = if (tv) cat.seriesByKey[refKey]?.let { s -> s.tmdbId ?: _tmdb.value[s.key]?.id ?: runCatching { tmdbForSeries(s) }.getOrNull()?.id }
+        else cat.movieByKey[refKey]?.let { m -> m.tmdbId ?: _tmdb.value[m.key]?.id ?: runCatching { tmdbForMovie(m) }.getOrNull()?.id }
+        id ?: return@withContext emptyList()
+        runCatching { client.cast(tv, id, season, episode) }.getOrDefault(emptyList())
+    }
+
+    /** Other films and series in your (visible) library with this person. */
+    suspend fun personInLibrary(personId: Int, name: String, cat: Catalogue, exceptKey: String): PersonResults = withContext(Dispatchers.IO) {
+        if (previewCast != null) return@withContext PersonResults(name, cat.movies.filter { it.key != exceptKey }.take(6), cat.series.filter { it.key != exceptKey }.take(3))
+        val client = tmdbClient() ?: return@withContext PersonResults(name, emptyList(), emptyList())
+        val credits = runCatching { client.personCredits(personId) }.getOrDefault(emptyList())
+        val matcher = LibraryMatcher(cat)
+        PersonResults(
+            name,
+            credits.filter { !it.tv }.mapNotNull { matcher.movie(it) }.filter { it.key != exceptKey }.distinctBy { it.key }.take(20),
+            credits.filter { it.tv }.mapNotNull { matcher.series(it) }.filter { it.key != exceptKey }.distinctBy { it.key }.take(20),
+        )
+    }
+
     // ---------------------------------------------------------------- personal Home rows
 
     data class UpNextItem(val series: SeriesItem, val episode: Episode)
@@ -900,6 +930,7 @@ class Repository(private val context: Context) {
         for (w in latest) {
             if (out.size >= limit) break
             if (!w.watched) continue
+            if (store.hiddenFromContinue(w.refKey, w.updatedAt)) continue
             val s = cat.seriesByKey[w.refKey] ?: continue
             val ep = runCatching { nextEpisode(s, w.season, w.episode) }.getOrNull() ?: continue
             if ((progress[ep.key]?.fraction ?: 0f) > 0.02f) continue
@@ -912,10 +943,20 @@ class Repository(private val context: Context) {
     suspend fun becauseYouWatched(cat: Catalogue, progress: Map<String, WatchProgress>): List<TmdbRow> = withContext(Dispatchers.IO) {
         val client = tmdbClient() ?: return@withContext emptyList()
         val seen = progress.values.mapTo(HashSet()) { it.refKey }
-        val seeds = progress.values.asSequence()
-            .filter { it.kind != "catchup" && (it.fraction >= 0.25f) }
+        // Thumbs: liked titles lead ("Because you liked…"); disliked ones never seed and never appear.
+        val ratings = store.ratings.value
+        fun ratingOf(tv: Boolean, key: String) = ratings[(if (tv) "s:" else "f:") + key]?.first ?: 0
+        val disliked = ratings.filterValues { it.first < 0 }.keys.mapTo(HashSet()) { it.substringAfter(':') }
+        class Seed(val kind: String, val refKey: String, val liked: Boolean)
+        val likedSeeds = ratings.entries.filter { it.value.first > 0 }.sortedByDescending { it.value.second }.take(2)
+            .map { (id, _) -> Seed(if (id.startsWith("s:")) "episode" else "movie", id.substringAfter(':'), true) }
+        val watchedSeeds = progress.values.asSequence()
+            .filter { it.kind != "catchup" && (it.fraction >= 0.25f) && ratingOf(it.kind == "episode", it.refKey) >= 0 }
             .sortedByDescending { it.updatedAt }
-            .distinctBy { it.refKey }.take(2).toList()
+            .distinctBy { it.refKey }
+            .filter { w -> likedSeeds.none { it.refKey == w.refKey } }
+            .take(2).map { Seed(it.kind, it.refKey, false) }.toList()
+        val seeds = likedSeeds + watchedSeeds
         if (seeds.isEmpty()) return@withContext emptyList()
         val matcher = LibraryMatcher(cat)
         seeds.mapNotNull { w ->
@@ -932,11 +973,11 @@ class Repository(private val context: Context) {
             val items = runCatching { client.recommendations(tv, id) }.getOrNull().orEmpty().mapNotNull { t ->
                 val (key, title, year) = if (tv) matcher.series(t)?.let { Triple(it.key, it.name, it.year) } ?: return@mapNotNull null
                 else matcher.movie(t)?.let { Triple(it.key, it.name, it.year) } ?: return@mapNotNull null
-                if (key == w.refKey || key in seen || !keys.add(key)) return@mapNotNull null
+                if (key == w.refKey || key in seen || key in disliked || !keys.add(key)) return@mapNotNull null
                 TmdbRowItem(key, tv, t.id, t.title.ifBlank { title }, t.year ?: year, t.rating, t.poster, t.backdrop)
             }.take(20)
             if (items.size < 4) null
-            else TmdbRow("byw-${w.refKey}", "Because you watched ${ChannelMatcher.cleanVodTitle(name)}", tv, items)
+            else TmdbRow("byw-${w.refKey}", "Because you ${if (w.liked) "liked" else "watched"} ${ChannelMatcher.cleanVodTitle(name)}", tv, items)
         }
     }
 

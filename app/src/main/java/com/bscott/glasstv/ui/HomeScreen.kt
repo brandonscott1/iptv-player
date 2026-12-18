@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
@@ -89,13 +91,17 @@ fun HomeScreen(nav: Navigator) {
     val repo = GlassApp.repo
     val cat by repo.visible.collectAsState()
     val progress by repo.store.progress.collectAsState()
+    val continueHidden by repo.store.continueHidden.collectAsState()
+    val ratings by repo.store.ratings.collectAsState()
+    var cwOptions by remember { mutableStateOf<WatchProgress?>(null) }
+    var upOptions by remember { mutableStateOf<com.bscott.glasstv.data.Repository.UpNextItem?>(null) }
     val favourites by repo.store.favourites.collectAsState()
     val now = rememberNow()
 
     LaunchedEffect(Unit) { GlassApp.playback.stop() }
 
     val tmdb by repo.tmdb.collectAsState()
-    val continueList = remember(progress) { repo.store.continueWatching() }
+    val continueList = remember(progress, continueHidden) { repo.store.continueWatching() }
     val myList by repo.store.myList.collectAsState()
     // My List entries that are still in the (visible) library: (id, film?, series?).
     val myListItems = remember(myList, cat.movies, cat.series) {
@@ -114,8 +120,11 @@ fun HomeScreen(nav: Navigator) {
         rows.row("s-trending")?.items?.take(3)?.forEach { cat.seriesByKey[it.key]?.let { s -> repo.tmdbForSeries(s) } }
         rows.row("f-trending")?.items?.take(4)?.forEach { cat.movieByKey[it.key]?.let { m -> repo.tmdbForMovie(m) } }
     }
-    val homeRows = remember(rows) {
+    val homeRows = remember(rows, ratings) {
+        // Titles given a thumbs down don't show up in suggestions.
+        val disliked = ratings.filterValues { it.first < 0 }.keys
         listOf("f-popular", "s-popular", "f-cinema", "f-top").mapNotNull { rows.row(it) }
+            .map { r -> r.copy(items = r.items.filter { (if (it.tv) "s:" else "f:") + it.key !in disliked }) }
     }
     val top10 = remember(rows) {
         listOfNotNull(rows.row("f-trending")?.let { "Top 10 Films" to it.items.take(10) }, rows.row("s-trending")?.let { "Top 10 Series" to it.items.take(10) })
@@ -147,13 +156,13 @@ fun HomeScreen(nav: Navigator) {
     }
 
     // Personal rows: the next episode of what you're watching, sport on now, recommendations.
-    val upNext by produceState(emptyList<com.bscott.glasstv.data.Repository.UpNextItem>(), progress, cat.series) {
+    val upNext by produceState(emptyList<com.bscott.glasstv.data.Repository.UpNextItem>(), progress, cat.series, continueHidden) {
         value = runCatching { repo.upNext(cat, progress) }.getOrDefault(emptyList())
     }
     val sportRow: List<Channel> by produceState(emptyList<Channel>(), cat.channels, cat.epg, favourites, now / 60_000) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { repo.liveSport(cat, favourites, now) }
     }
-    val becauseRows by produceState(emptyList<com.bscott.glasstv.data.TmdbRow>(), progress.size, cat.movies, cat.series) {
+    val becauseRows by produceState(emptyList<com.bscott.glasstv.data.TmdbRow>(), progress.size, cat.movies, cat.series, ratings) {
         value = runCatching { repo.becauseYouWatched(cat, progress) }.getOrDefault(emptyList())
     }
 
@@ -214,7 +223,7 @@ fun HomeScreen(nav: Navigator) {
                         image = art.image ?: w.image, logo = art.logo, titleOnArt = art.needsTitle || !art.resolved,
                         title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(w.title), subtitle = "",
                         progress = w.fraction, right = if (tv && w.season > 0) "S${w.season}, E${w.episode} · $left" else left,
-                        caption = false,
+                        caption = false, onLongClick = { cwOptions = w },
                     ) { openProgress(nav, cat, w) }
                 }
             }
@@ -226,7 +235,7 @@ fun HomeScreen(nav: Navigator) {
                     WideCard(
                         image = art.image ?: ep.image ?: s.backdrop, logo = art.logo, titleOnArt = art.needsTitle || !art.resolved,
                         title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(s.name), subtitle = "",
-                        right = "S${ep.season}, E${ep.episode}", caption = false,
+                        right = "S${ep.season}, E${ep.episode}", caption = false, onLongClick = { upOptions = u },
                     ) {
                         nav.go(
                             Route.Play(
@@ -285,6 +294,43 @@ fun HomeScreen(nav: Navigator) {
             }
             item(key = "end") { Spacer(Modifier.height(G.SafeV)) }
         }
+    }
+    cwOptions?.let { w ->
+        OptionsDialog(
+            title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(w.title),
+            subtitle = if (w.kind == "episode" && w.season > 0) "Series ${w.season}, episode ${w.episode}" else null,
+            options = listOf(
+                MenuOption("Remove from Continue Watching", androidx.compose.material.icons.Icons.Outlined.VisibilityOff) {
+                    repo.store.hideFromContinue(w.refKey)
+                },
+                MenuOption("Mark as watched", androidx.compose.material.icons.Icons.Filled.Check) {
+                    repo.store.saveProgress(w.copy(positionMs = w.durationMs, updatedAt = System.currentTimeMillis()))
+                },
+            ),
+            onDismiss = { cwOptions = null },
+        )
+    }
+    upOptions?.let { u ->
+        OptionsDialog(
+            title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(u.series.name),
+            subtitle = "Up next: series ${u.episode.season}, episode ${u.episode.episode}",
+            options = listOf(
+                MenuOption("Remove from Up Next", androidx.compose.material.icons.Icons.Outlined.VisibilityOff) {
+                    repo.store.hideFromContinue(u.series.key)
+                },
+                MenuOption("Mark this episode as watched", androidx.compose.material.icons.Icons.Filled.Check) {
+                    val ep = u.episode
+                    repo.store.saveProgress(
+                        WatchProgress(
+                            key = ep.key, kind = "episode", title = u.series.name, subtitle = "S${ep.season} E${ep.episode} · ${ep.title}",
+                            image = ep.image, positionMs = 1, durationMs = 1, updatedAt = System.currentTimeMillis(),
+                            refKey = u.series.key, season = ep.season, episode = ep.episode,
+                        )
+                    )
+                },
+            ),
+            onDismiss = { upOptions = null },
+        )
     }
 }
 
@@ -396,6 +442,7 @@ fun TitleOrLogo(title: String, logo: String?, logoHeight: Dp = 96.dp, textSize: 
     } else {
         T(title, size = textSize, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.widthIn(max = 600.dp), shadow = ArtShadow)
     }
+
 }
 
 /** A titled horizontal shelf of cards, padded so lifted cards are never clipped. */
@@ -433,10 +480,12 @@ fun WideCard(
     titleOnArt: Boolean = false,
     /** Caption under the card (off for Apple-style cards that carry everything inside). */
     caption: Boolean = true,
+    /** Hold OK / Menu: card options. */
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Column(Modifier.width(width)) {
-        FocusCard(onClick = onClick, onFocus = onFocus, focusRequester = focusRequester, style = FocusStyle.Lift, corner = 12.dp, tint = G.Chip, modifier = Modifier.fillMaxWidth().height(width * 9f / 16f)) {
+        FocusCard(onClick = onClick, onFocus = onFocus, focusRequester = focusRequester, onLongClick = onLongClick, onMenu = onLongClick, style = FocusStyle.Lift, corner = 12.dp, tint = G.Chip, modifier = Modifier.fillMaxWidth().height(width * 9f / 16f)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 T(title, size = 13.sp, color = G.TextFaint, maxLines = 2, modifier = Modifier.padding(10.dp))
             }

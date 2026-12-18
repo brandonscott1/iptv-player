@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay
@@ -179,6 +180,10 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var buttonsFocused by remember { mutableStateOf(false) }   // pills under the bar
     var iconsFocused by remember { mutableStateOf(false) }     // round icons above the bar
     var trackMenu by remember { mutableStateOf<Int?>(null) } // C.TRACK_TYPE_AUDIO / C.TRACK_TYPE_TEXT
+    // X-Ray: the cast panel (pauses while open, resumes if it was playing).
+    var xray by remember { mutableStateOf(false) }
+    var xrayResume by remember { mutableStateOf(false) }
+    var xraySeen by remember { mutableStateOf(false) }
 
     // ---- Online subtitles (Wyzie Subs), drawn by the app over the video ----
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -311,6 +316,14 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         playNext()
     }
     androidx.activity.compose.BackHandler(enabled = showNext) { nextCancelled = true }
+    androidx.activity.compose.BackHandler(enabled = xray) {
+        xray = false
+        if (xrayResume) exo.play()
+    }
+    LaunchedEffect(xray) {
+        if (xray) xraySeen = true
+        else if (xraySeen) { withFrameNanos { }; requestFocusSafely(iconsFr); poke() }
+    }
     val logo = GlassApp.repo.tmdb.collectAsState().value[req.refKey]?.logo
 
     Box(
@@ -319,6 +332,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             .background(Color.Black)
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (xray) return@onKeyEvent false // moving around the cast panel
                 if (kids) {
                     // On the big buttons or Up next tiles: normal navigation.
                     if (kidsFocused) { poke(); return@onKeyEvent false }
@@ -495,7 +509,11 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             LaunchedEffect(upNext) { if (upNext) { withFrameNanos { }; requestFocusSafely(kidsNextFr) } }
         }
 
-        AnimatedVisibility(visible = overlay && !kids, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        AnimatedVisibility(visible = xray, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            XRayPanel(req, nav)
+        }
+
+        AnimatedVisibility(visible = overlay && !kids && !xray, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0xDD000000))))) {
                 Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 60.dp, top = 120.dp, bottom = 34.dp)) {
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -515,6 +533,11 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.onFocusChanged { iconsFocused = it.hasFocus }) {
                             RoundIconButton(Icons.Filled.ClosedCaption, "Subtitles", iconsFr) { trackMenu = C.TRACK_TYPE_TEXT }
                             RoundIconButton(Icons.Filled.GraphicEq, "Audio") { trackMenu = C.TRACK_TYPE_AUDIO }
+                            if (canFindOnline) RoundIconButton(Icons.Filled.People, "Cast") {
+                                xrayResume = exo.playWhenReady
+                                exo.pause()
+                                xray = true
+                            }
                         }
                     }
                     Spacer(Modifier.height(16.dp))

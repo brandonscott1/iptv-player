@@ -126,18 +126,7 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         val p = (0 until res.length()).mapNotNull { res.optJSONObject(it) }
             .firstOrNull { ChannelMatcher.normalize(it.optString("name")).contains(q) } ?: return null
         val id = p.optInt("id").takeIf { it > 0 } ?: return null
-        val credits = get("/person/$id/combined_credits", maxAgeMs = week)
-        val raw = ArrayList<JSONObject>()
-        credits.optJSONArray("cast")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(raw::add) }
-        credits.optJSONArray("crew")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { it.optString("job") == "Director" }?.let(raw::add) }
-        val items = raw.sortedByDescending { it.optDouble("popularity", 0.0) }.mapNotNull { o ->
-            when (o.optString("media_type")) {
-                "movie" -> listItem(o, false)
-                "tv" -> o.takeIf { it.optInt("episode_count", 2) >= 2 }?.let { listItem(it, true) }
-                    ?.takeIf { t -> t.genreIds.none { g -> g == 10767 || g == 10763 } } // not talk shows or news
-                else -> null
-            }
-        }.distinctBy { (if (it.tv) "t" else "m") + it.id }
+        val items = personCredits(id)
         return PersonCredits(p.optString("name"), p.str("profile_path")?.let { IMG + "w185" + it }, items)
     }
 
@@ -251,6 +240,45 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
 
     private fun genreIds(o: JSONObject): List<Int> =
         o.optJSONArray("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optInt("id") } }.orEmpty()
+
+    /** Films and series a person is in (or directed), most popular first. */
+    fun personCredits(personId: Int): List<TmdbListItem> {
+        val credits = get("/person/$personId/combined_credits", maxAgeMs = 7L * 24 * 60 * 60 * 1000)
+        val raw = ArrayList<JSONObject>()
+        credits.optJSONArray("cast")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(raw::add) }
+        credits.optJSONArray("crew")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { it.optString("job") == "Director" }?.let(raw::add) }
+        return raw.sortedByDescending { it.optDouble("popularity", 0.0) }.mapNotNull { o ->
+            when (o.optString("media_type")) {
+                "movie" -> listItem(o, false)
+                "tv" -> o.takeIf { it.optInt("episode_count", 2) >= 2 }?.let { listItem(it, true) }
+                    ?.takeIf { t -> t.genreIds.none { g -> g == 10767 || g == 10763 } } // not talk shows or news
+                else -> null
+            }
+        }.distinctBy { (if (it.tv) "t" else "m") + it.id }
+    }
+
+    /** Who's in a film, or in one episode (main cast then guest stars), in billing order. */
+    fun cast(tv: Boolean, id: Int, season: Int, episode: Int): List<CastMember> {
+        val o = when {
+            !tv -> get("/movie/$id/credits", maxAgeMs = MONTH)
+            season > 0 && episode > 0 -> get("/tv/$id/season/$season/episode/$episode/credits", maxAgeMs = MONTH)
+            else -> get("/tv/$id/aggregate_credits", maxAgeMs = MONTH)
+        }
+        val out = ArrayList<CastMember>()
+        fun read(arr: org.json.JSONArray?) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val c = arr.optJSONObject(i) ?: continue
+                val pid = c.optInt("id").takeIf { it > 0 } ?: continue
+                val character = c.str("character")
+                    ?: c.optJSONArray("roles")?.optJSONObject(0)?.str("character")
+                out.add(CastMember(pid, c.optString("name"), character, c.str("profile_path")?.let { IMG + "w185" + it }))
+            }
+        }
+        read(o.optJSONArray("cast"))
+        read(o.optJSONArray("guest_stars"))
+        return out.distinctBy { it.id }.take(24)
+    }
 
     fun imdbId(tv: Boolean, id: Int): String? =
         runCatching { get(if (tv) "/tv/$id/external_ids" else "/movie/$id/external_ids", maxAgeMs = 30L * 24 * 60 * 60 * 1000) }
@@ -463,3 +491,6 @@ data class KidsFacts(
     /** Family or Kids genre (not just Animation, which includes grown-up cartoons). */
     val familyGenre: Boolean get() = 10751 in genres || 10762 in genres
 }
+
+/** One person in a film/episode's cast. */
+data class CastMember(val id: Int, val name: String, val character: String?, val photo: String?)

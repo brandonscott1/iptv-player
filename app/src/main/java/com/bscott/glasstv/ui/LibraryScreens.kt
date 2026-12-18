@@ -36,6 +36,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -425,6 +429,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                             )
                             if (resumable) PillButton("Start over", Icons.Filled.Replay, { play(true) })
                             MyListButton(com.bscott.glasstv.data.myListFilm(item.key), pill = true)
+                            RateButton(com.bscott.glasstv.data.myListFilm(item.key), item.name, pill = true)
                             if (item.sources.size > 1) PillButton("Versions (${item.sources.size})", Icons.Filled.Layers, { versionsOpen = true })
                             if (resumable) {
                                 Spacer(Modifier.width(6.dp))
@@ -593,6 +598,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                             resumeFr,
                         )
                         MyListButton(com.bscott.glasstv.data.myListSeries(key), pill = false)
+                        RateButton(com.bscott.glasstv.data.myListSeries(key), item.name, pill = false)
                     }
                 }
             }
@@ -725,6 +731,30 @@ private fun DiscoverRows(rows: List<TmdbRow>, listState: androidx.compose.founda
     }
 }
 
+
+/** Thumbs up / down for a film or series (this profile only). */
+@Composable
+private fun RateButton(id: String, title: String, pill: Boolean) {
+    val store = GlassApp.repo.store
+    val ratings by store.ratings.collectAsState()
+    val r = ratings[id]?.first ?: 0
+    var open by remember { mutableStateOf(false) }
+    val label = when { r > 0 -> "Liked"; r < 0 -> "Not for me"; else -> "Rate" }
+    val icon = if (r < 0) Icons.Filled.ThumbDown else if (r > 0) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp
+    if (pill) PillButton(label, icon, { open = true }) else ActionButton(label, icon, { open = true })
+    if (open) {
+        OptionsDialog(
+            title = "Rate ${com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(title)}",
+            subtitle = "Ratings shape your recommendations. Only this profile sees them.",
+            options = listOfNotNull(
+                MenuOption(if (r > 0) "I like this  ✓" else "I like this", Icons.Filled.ThumbUp) { store.rate(id, 1) },
+                MenuOption(if (r < 0) "Not for me  ✓" else "Not for me", Icons.Filled.ThumbDown) { store.rate(id, -1) },
+                if (r != 0) MenuOption("Remove rating", Icons.Filled.Close) { store.rate(id, 0) } else null,
+            ),
+            onDismiss = { open = false },
+        )
+    }
+}
 
 /** "My List" / "In My List" toggle for film and series pages. */
 @Composable

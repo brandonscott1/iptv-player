@@ -94,6 +94,14 @@ class Store(private val context: Context) {
     private val _myList: MutableStateFlow<List<String>>
     val myList: StateFlow<List<String>> get() = _myList
 
+    /** Thumbs up (1) / down (-1) per title ([myListFilm]/[myListSeries] ids), with when they were given. */
+    private val _ratings: MutableStateFlow<Map<String, Pair<Int, Long>>>
+    val ratings: StateFlow<Map<String, Pair<Int, Long>>> get() = _ratings
+
+    /** Titles taken out of Continue Watching / Up Next (refKey -> when); they return if watched again. */
+    private val _continueHidden: MutableStateFlow<Map<String, Long>>
+    val continueHidden: StateFlow<Map<String, Long>> get() = _continueHidden
+
     init {
         if (_profiles.value.isEmpty()) migrateToFirstProfile()
         val lastId = global.getString("activeProfile", null)
@@ -104,7 +112,40 @@ class Store(private val context: Context) {
         _progress = MutableStateFlow(readProgress())
         _hidden = MutableStateFlow(readHidden())
         _myList = MutableStateFlow(readMyList())
+        _ratings = MutableStateFlow(readRatings())
+        _continueHidden = MutableStateFlow(readContinueHidden())
     }
+
+    private fun readRatings(): Map<String, Pair<Int, Long>> = runCatching {
+        val o = JSONObject(prefs.getString("ratings", "{}") ?: "{}")
+        o.keys().asSequence().associateWith { k -> o.getString(k).split('|').let { it[0].toInt() to (it.getOrNull(1)?.toLongOrNull() ?: 0L) } }
+    }.getOrDefault(emptyMap())
+
+    /** value: 1 like, -1 not for me, 0 clears. */
+    fun rate(id: String, value: Int) {
+        val map = _ratings.value.toMutableMap()
+        if (value == 0) map.remove(id) else map[id] = value to System.currentTimeMillis()
+        _ratings.value = map
+        val o = JSONObject()
+        map.forEach { (k, v) -> o.put(k, "${v.first}|${v.second}") }
+        prefs.edit().putString("ratings", o.toString()).apply()
+    }
+
+    private fun readContinueHidden(): Map<String, Long> = runCatching {
+        val o = JSONObject(prefs.getString("continueHidden", "{}") ?: "{}")
+        o.keys().asSequence().associateWith { o.getLong(it) }
+    }.getOrDefault(emptyMap())
+
+    fun hideFromContinue(refKey: String) {
+        val map = _continueHidden.value + (refKey to System.currentTimeMillis())
+        _continueHidden.value = map
+        val o = JSONObject()
+        map.forEach { (k, v) -> o.put(k, v) }
+        prefs.edit().putString("continueHidden", o.toString()).apply()
+    }
+
+    /** Hidden unless watched again since. */
+    fun hiddenFromContinue(refKey: String, updatedAt: Long): Boolean = (_continueHidden.value[refKey] ?: 0L) >= updatedAt
 
     /** Optional TMDB key entered on the TV; overrides the one built into the APK. */
     /** Wyzie Subs API key (online subtitles); kept on this device only. */
@@ -147,6 +188,8 @@ class Store(private val context: Context) {
         _progress.value = readProgress()
         _hidden.value = readHidden()
         _myList.value = readMyList()
+        _ratings.value = readRatings()
+        _continueHidden.value = readContinueHidden()
         global.edit().putString("activeProfile", p.id).apply()
     }
 
@@ -430,7 +473,7 @@ class Store(private val context: Context) {
         val seenSeries = HashSet<String>()
         return all.filter { w ->
             if (w.kind == "episode" && !seenSeries.add(w.refKey)) return@filter false
-            w.fraction in 0.02f..0.92f
+            w.fraction in 0.02f..0.92f && !hiddenFromContinue(w.refKey, w.updatedAt)
         }.take(12)
     }
 

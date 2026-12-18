@@ -489,4 +489,30 @@ class ScreenshotTest {
             }
         }
     }
+
+    @Test fun s25_filmRated() {
+        val k = ChannelMatcher.vodKey("Sintel", "2010")
+        GlassApp.repo.store.rate(com.bscott.glasstv.data.myListFilm(k), 1)
+        shot("25-film-rated") { FilmDetailScreen(nav(Route.Film(k)), k) }
+    }
+
+    @Test fun s26_xray() {
+        GlassApp.repo.setCastForPreview(
+            listOf(
+                com.bscott.glasstv.data.CastMember(1, "Ava Morgan", "Sintel", null),
+                com.bscott.glasstv.data.CastMember(2, "Theo Lund", "Shaman", null),
+                com.bscott.glasstv.data.CastMember(3, "Mira Haas", "Young Sintel", null),
+                com.bscott.glasstv.data.CastMember(4, "Jonas Weber", "Scales (voice)", null),
+                com.bscott.glasstv.data.CastMember(5, "Lena Ortiz", "Gatekeeper", null),
+            )
+        )
+        val k = ChannelMatcher.vodKey("Sintel", "2010")
+        val req = com.bscott.glasstv.ui.PlayRequest("m:$k", "movie", "Sintel", "2010", wide("sintel", "cw0"), emptyList(), k)
+        shot("26-xray") {
+            Box(Modifier.fillMaxSize()) {
+                coil.compose.AsyncImage(model = wide("sintel", "cw0"), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                com.bscott.glasstv.ui.XRayPanel(req, nav(Route.Play(req)))
+            }
+        }
+    }
 }
