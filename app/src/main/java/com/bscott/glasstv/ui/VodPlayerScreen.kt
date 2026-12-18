@@ -19,8 +19,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -286,18 +284,12 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         poke()
     }
 
-    // ---- Scrubbing: Left/Right move a marker (faster the longer you hold), with a picture of that
-    // point above it; the video jumps there when you stop (or press OK). Back cancels.
-    // Pictures come from the video itself (paused, jumping to the nearest keyframe), so there's
-    // never a second connection to the provider.
+    // ---- Scrubbing: Left/Right move a marker (faster the longer you hold) with the time above it;
+    // the video jumps there when you stop (or press OK). Back cancels.
     var scrubTo by remember { mutableStateOf<Long?>(null) }
     var scrubFrom by remember { mutableLongStateOf(0L) }
     var scrubResume by remember { mutableStateOf(false) }
     var scrubTick by remember { mutableIntStateOf(0) }
-    var thumb by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    val thumbs = remember { android.util.LruCache<Long, android.graphics.Bitmap>(40) }
-    var thumbsWork by remember { mutableStateOf(true) }
-    var thumbFails by remember { mutableIntStateOf(0) }
     fun scrubStep(repeat: Int, forward: Boolean): Long {
         val s = when {
             repeat == 0 -> if (forward) 30_000L else 10_000L
@@ -317,48 +309,44 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         }
         val t = ((scrubTo ?: scrubFrom) + ms).coerceIn(0L, maxOf(0L, dur - 1_000))
         scrubTo = t
-        thumbs.get(t / 10_000)?.let { thumb = it }
         scrubTick++
         poke()
     }
     fun endScrub(to: Long) {
-        exo.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
         exo.seekTo(to)
         position = to
         if (scrubResume) exo.play()
         scrubTo = null
-        thumb = null
         poke()
     }
     fun commitScrub() { scrubTo?.let { endScrub(it) } }
     fun cancelScrub() { if (scrubTo != null) endScrub(scrubFrom) }
     // Stopped pressing: go there.
     LaunchedEffect(scrubTick) { if (scrubTo != null) { delay(1_600); commitScrub() } }
-    // Preview: jump the paused video to the nearest keyframe, then copy a small picture of it.
-    LaunchedEffect(scrubTo) {
-        val t = scrubTo ?: return@LaunchedEffect
-        delay(200)
-        exo.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
-        exo.seekTo(t)
-        if (!thumbsWork) return@LaunchedEffect
-        val bucket = t / 10_000
-        thumbs.get(bucket)?.let { thumb = it; return@LaunchedEffect }
+    androidx.activity.compose.BackHandler(enabled = scrubTo != null) { cancelScrub() }
+
+    // ---- Match frame rate: switch the TV's refresh rate to the video's (24p films at 23.976 Hz
+    // instead of 60 Hz) so motion doesn't judder. The TV blanks for a moment, so playback
+    // pauses while it switches. Back to the normal mode when the player closes.
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    LaunchedEffect(req.progressKey) {
+        if (activity == null || !GlassApp.repo.store.matchFrameRate || com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+        var fps = -1f
         val start = System.currentTimeMillis()
-        delay(80)
-        while (exo.playbackState == Player.STATE_BUFFERING && System.currentTimeMillis() - start < 5_000) delay(50)
-        if (exo.playbackState != Player.STATE_READY) return@LaunchedEffect
-        delay(140) // let the frame reach the screen
-        val bmp = VideoFrames.grab()
-        if (bmp != null) {
-            thumbs.put(bucket, bmp)
-            thumb = bmp
-            thumbFails = 0
-        } else if (VideoFrames.lastError) {
-            // This device won't copy video frames: just show the time.
-            if (++thumbFails >= 3) thumbsWork = false
+        while (System.currentTimeMillis() - start < 20_000) {
+            fps = exo.videoFormat?.frameRate ?: -1f
+            if (fps > 1f) break
+            delay(250)
+        }
+        if (fps <= 1f) return@LaunchedEffect
+        if (FrameRateMatch.switchTo(activity, fps)) {
+            val wasPlaying = exo.playWhenReady
+            exo.pause()
+            delay(2_500)
+            if (wasPlaying && scrubTo == null) exo.play()
         }
     }
-    androidx.activity.compose.BackHandler(enabled = scrubTo != null) { cancelScrub() }
+    DisposableEffect(Unit) { onDispose { activity?.let { FrameRateMatch.reset(it) } } }
 
     val fr = remember { FocusRequester() }
     val buttonsFr = remember { FocusRequester() }
@@ -634,7 +622,8 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                     Scrubber(
                         shownAt, duration,
                         scrubTo?.let { (if (it >= scrubFrom) "+" else "−") + clockTime(kotlin.math.abs(it - scrubFrom)) } ?: seekLabel,
-                        scrubbing = scrubTo != null, thumb = thumb, thumbs = thumbsWork,
+                        scrubbing = scrubTo != null,
+                        active = !buttonsFocused && !iconsFocused && trackMenu == null && onlineList == null && !timingOpen && !pictureOpen,
                     )
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -719,7 +708,8 @@ private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVecto
 @Composable
 private fun Scrubber(
     position: Long, duration: Long, seekLabel: String?,
-    scrubbing: Boolean = false, thumb: android.graphics.Bitmap? = null, thumbs: Boolean = false,
+    scrubbing: Boolean = false,
+    active: Boolean = false,
 ) {
     val frac = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -727,9 +717,8 @@ private fun Scrubber(
         val w = maxWidth
         Column {
             if (scrubbing) {
-                // Picture of the point you're on, floating above the marker (takes no space).
-                val cardW = if (thumbs) 256.dp else 110.dp
-                val cardH = if (thumbs) 144.dp else 0.dp
+                // The time you're on, floating above the marker (takes no space).
+                val cardW = 110.dp
                 val x = (w * frac - cardW / 2).coerceIn(0.dp, (w - cardW).coerceAtLeast(0.dp))
                 Box(
                     Modifier.layout { m, _ ->
@@ -737,27 +726,29 @@ private fun Scrubber(
                         layout(0, 0) { p.place(with(density) { x.roundToPx() }, -p.height - with(density) { 14.dp.roundToPx() }) }
                     },
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(cardW)) {
-                        if (thumbs) {
-                            Box(
-                                Modifier.width(cardW).height(cardH).clip(RoundedCornerShape(10.dp)).background(Color(0xFF15161A))
-                                    .border(2.dp, Color.White, RoundedCornerShape(10.dp)),
-                            ) {
-                                if (thumb != null) androidx.compose.foundation.Image(
-                                    thumb.asImageBitmap(), contentDescription = null,
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                        }
+                    Box(Modifier.width(cardW), contentAlignment = Alignment.Center) {
                         Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xE6FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp)) {
                             T(clockTime(position), size = 14.sp, weight = FontWeight.Bold, color = Color.Black)
                         }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
-                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
+            // Selected (Left/Right scrub): thicker bar, bright fill and a round playhead.
+            // Not selected (you're on the buttons): thin, dimmer, no playhead.
+            val barH by androidx.compose.animation.core.animateDpAsState(if (active) 10.dp else 4.dp, label = "bar")
+            Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().height(barH).clip(RoundedCornerShape(barH / 2)).background(Color(if (active) 0x59FFFFFF else 0x33FFFFFF))) {
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(if (active) Color.White else Color(0xB3FFFFFF)))
+                }
+                if (active) {
+                    Box(
+                        Modifier.offset(x = (w * frac - 11.dp).coerceIn(0.dp, (w - 22.dp).coerceAtLeast(0.dp)))
+                            .size(22.dp).clip(CircleShape).background(Color(0x40FFFFFF)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(16.dp).clip(CircleShape).background(Color.White))
+                    }
+                }
             }
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth()) {
@@ -920,4 +911,40 @@ private fun clockTime(ms: Long): String {
     val m = (total % 3600) / 60
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+/** Picks the TV mode (same resolution) whose refresh rate is a whole multiple of the video's frame rate. */
+object FrameRateMatch {
+    /** True if the TV is switching mode. */
+    fun switchTo(activity: android.app.Activity, fps: Float): Boolean = runCatching {
+        val display = activity.window.decorView.display ?: return false
+        val cur = display.mode
+        fun multiple(m: android.view.Display.Mode): Int? {
+            val ratio = m.refreshRate / fps
+            val n = kotlin.math.round(ratio).toInt()
+            return if (n >= 1 && kotlin.math.abs(ratio - n) < 0.004f * n) n else null
+        }
+        if (multiple(cur) != null) return false // already a match (e.g. 50 Hz for 25 fps)
+        val best = display.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight && multiple(it) != null }
+            // 50/60 Hz-class rates first (smoother menus over the video), else the exact rate.
+            .sortedWith(compareBy<android.view.Display.Mode> { if (it.refreshRate >= 47f) 0 else 1 }.thenBy { it.refreshRate })
+            .firstOrNull() ?: return false
+        val attrs = activity.window.attributes
+        if (attrs.preferredDisplayModeId == best.modeId) return false
+        attrs.preferredDisplayModeId = best.modeId
+        activity.window.attributes = attrs
+        com.bscott.glasstv.data.Diag.log("Playback", "Frame rate %.3f fps → TV %.3f Hz".format(fps, best.refreshRate))
+        true
+    }.getOrDefault(false)
+
+    fun reset(activity: android.app.Activity) {
+        runCatching {
+            val attrs = activity.window.attributes
+            if (attrs.preferredDisplayModeId != 0) {
+                attrs.preferredDisplayModeId = 0
+                activity.window.attributes = attrs
+            }
+        }
+    }
 }

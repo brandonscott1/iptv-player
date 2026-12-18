@@ -326,6 +326,13 @@ fun SettingsScreen(nav: Navigator) {
             autoplay = !autoplay; repo.store.autoplayNext = autoplay
         }
         Spacer(Modifier.height(8.dp))
+        var fpsMatch by remember { mutableStateOf(repo.store.matchFrameRate) }
+        FieldRow(
+            "Match frame rate",
+            if (fpsMatch) "On · the TV switches to each film's frame rate for smoother motion (blanks for a moment at the start)"
+            else "Off · the TV stays at its usual refresh rate",
+        ) { fpsMatch = !fpsMatch; repo.store.matchFrameRate = fpsMatch }
+        Spacer(Modifier.height(8.dp))
         var langsTick by remember { mutableIntStateOf(0) }
         val audio = remember(langsTick) { java.util.Locale(repo.store.preferredAudio).displayLanguage.ifBlank { repo.store.preferredAudio } }
         val subs = remember(langsTick) { repo.store.preferredSubtitles?.let { java.util.Locale(it).displayLanguage } ?: "Off" }

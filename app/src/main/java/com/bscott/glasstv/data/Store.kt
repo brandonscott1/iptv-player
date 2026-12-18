@@ -154,6 +154,10 @@ class Store(private val context: Context) {
         set(v) { global.edit().putString("wyzieKey", v.trim()).apply() }
 
     /** Full-library TMDB checks in the background (kids check, film collections). Can be switched off in Settings. */
+    var matchFrameRate: Boolean
+        get() = global.getBoolean("matchFrameRate", true)
+        set(v) { global.edit().putBoolean("matchFrameRate", v).apply() }
+
     var backgroundChecks: Boolean
         get() = global.getBoolean("backgroundChecks", true)
         set(v) { global.edit().putBoolean("backgroundChecks", v).apply() }
