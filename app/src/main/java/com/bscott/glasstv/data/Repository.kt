@@ -309,7 +309,7 @@ class Repository(private val context: Context) {
                 // No rating anywhere: allowed only if the provider files it as children's AND TMDB calls it Family/Kids.
                 null -> if (kidsCat && f.familyGenre) 'y' else 'u'
             }
-            verdicts[key] = "$v|$day|${"%.1f".format(java.util.Locale.US, f.popularity)}|${f.collection?.id ?: -1}"
+            verdicts[key] = "$v|$day|${"%.1f".format(java.util.Locale.US, f.popularity)}|${f.collection?.id ?: -1}|${f.rating.orEmpty()}"
         }
         try {
             val work: List<suspend () -> Unit> =
@@ -347,6 +347,28 @@ class Repository(private val context: Context) {
         // Every film now has its collection on record: rebuild collections from it.
         if (completed) runCatching { buildCollections(cat, force = true) }
     }
+
+    // ---------------------------------------------------------------- age ratings
+
+    private val ratingCache = java.util.concurrent.ConcurrentHashMap<String, String>() // key -> rating, "" = none
+
+    /** An age rating already known (from the kids check or an earlier lookup), without asking TMDB. */
+    fun knownAgeRating(key: String): String? =
+        ratingCache[key]?.ifEmpty { null } ?: verdicts[key]?.split('|')?.getOrNull(4)?.ifEmpty { null }
+
+    /** Age rating for a film or series (UK first, US otherwise); one cached TMDB request at most. */
+    suspend fun ageRating(tv: Boolean, key: String, tmdbId: Int?, name: String, year: String?): String? = withContext(Dispatchers.IO) {
+        ratingCache[key]?.let { return@withContext it.ifEmpty { null } }
+        loadVerdicts()
+        verdicts[key]?.split('|')?.getOrNull(4)?.takeIf { it.isNotEmpty() }?.let { ratingCache[key] = it; return@withContext it }
+        val client = tmdbClient() ?: return@withContext null
+        val id = tmdbId ?: _tmdb.value[key]?.id ?: runCatching { client.findId(tv, name, year) }.getOrNull()
+        val r = id?.let { runCatching { if (tv) client.tvFacts(it) else client.movieFacts(it) }.getOrNull()?.rating }
+        ratingCache[key] = r.orEmpty()
+        r
+    }
+
+    fun setAgeRatingForPreview(key: String, rating: String) { ratingCache[key] = rating }
 
     // ---------------------------------------------------------------- film collections
 

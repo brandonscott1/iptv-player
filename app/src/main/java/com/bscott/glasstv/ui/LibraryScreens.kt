@@ -407,7 +407,11 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                             formatDuration(runtimeSecs),
                             (item.rating ?: tmdb?.rating)?.let { "★ $it" },
                         ).joinToString("  ·  ")
-                        if (meta.isNotBlank()) T(meta, size = 14.sp, color = G.TextDim, weight = FontWeight.Medium, shadow = ArtShadow)
+                        val age = rememberAgeRating(false, item.key, item.tmdbId ?: tmdb?.id, item.name, item.year)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (age != null) { AgeBadge(age); Spacer(Modifier.width(10.dp)) }
+                            if (meta.isNotBlank()) T(meta, size = 14.sp, color = G.TextDim, weight = FontWeight.Medium, shadow = ArtShadow)
+                        }
                         Spacer(Modifier.height(6.dp))
                         T(
                             detail?.plot ?: tmdb?.overview ?: item.plot ?: if (detail == null) "Loading details…" else "",
@@ -561,6 +565,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
             TitleOrLogo(item.name, tmdb?.logo, logoHeight = 72.dp, textSize = 40.sp)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rememberAgeRating(true, item.key, item.tmdbId ?: tmdb?.id, item.name, item.year)?.let { AgeBadge(it) }
                 val meta = listOfNotNull(
                     item.year ?: detail?.year,
                     if (seasons.isNotEmpty()) "${seasons.size} season${if (seasons.size == 1) "" else "s"}" else null,

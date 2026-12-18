@@ -136,6 +136,10 @@ class ScreenshotTest {
         val c = catalogue()
         repo.setCatalogueForPreview(c)
         repo.setTmdbListsForPreview(previewLists(c))
+        // Age rating badges (normally from TMDB).
+        val ages = listOf("12A", "PG", "U", "15", "18")
+        c.movies.forEachIndexed { i, m -> repo.setAgeRatingForPreview(m.key, ages[i % ages.size]) }
+        c.series.forEach { repo.setAgeRatingForPreview(it.key, "U") }
         store.lastChannelKey = key("OPEN CINEMA")
         listOf("OPEN CINEMA", "ARENA 01", "LUMA ONE", "WILDFRAME", "NORTHLINE", "SOLSTICE").forEach { store.toggleFavourite(key(it)) }
         seedProgress()

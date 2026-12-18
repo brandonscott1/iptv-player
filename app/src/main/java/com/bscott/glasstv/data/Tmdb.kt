@@ -225,7 +225,7 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
                 CollectionRef(cid, c.optString("name"), c.str("poster_path")?.let { IMG + "w342" + it }, c.str("backdrop_path")?.let { IMG + "w780" + it })
             }
         }
-        return KidsFacts(safe, genreIds(o), o.optDouble("popularity", 0.0), coll)
+        return KidsFacts(safe, genreIds(o), o.optDouble("popularity", 0.0), coll, gb ?: us)
     }
 
     /** The same for a series: children's ratings (or TMDB's Kids genre without a teen/adult rating). */
@@ -246,7 +246,7 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
             ratings.values.any { it.isNotBlank() } -> false
             else -> null
         }
-        return KidsFacts(safe, genres, o.optDouble("popularity", 0.0), null)
+        return KidsFacts(safe, genres, o.optDouble("popularity", 0.0), null, gb?.takeIf { it.isNotBlank() } ?: us?.takeIf { it.isNotBlank() })
     }
 
     private fun genreIds(o: JSONObject): List<Int> =
@@ -452,7 +452,14 @@ private const val WEEK = 7L * 24 * 60 * 60 * 1000
 private const val MONTH = 30L * 24 * 60 * 60 * 1000
 
 /** What the kids check learns about a title. */
-data class KidsFacts(val safe: Boolean?, val genres: List<Int>, val popularity: Double, val collection: CollectionRef?) {
+data class KidsFacts(
+    val safe: Boolean?,
+    val genres: List<Int>,
+    val popularity: Double,
+    val collection: CollectionRef?,
+    /** Age rating to show: UK (BBFC) if there is one, otherwise US. */
+    val rating: String? = null,
+) {
     /** Family or Kids genre (not just Animation, which includes grown-up cartoons). */
     val familyGenre: Boolean get() = 10751 in genres || 10762 in genres
 }
