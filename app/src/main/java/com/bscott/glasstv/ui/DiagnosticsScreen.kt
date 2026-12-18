@@ -41,6 +41,7 @@ fun DiagnosticsScreen(nav: Navigator) {
     val providers by repo.store.providers.collectAsState()
     val logVersion by Diag.version.collectAsState()
     val log = remember(logVersion) { Diag.all() }
+    val kidsCheck by repo.kidsCheck.collectAsState()
     val tmdb by produceState("Checking…") { value = repo.verifyTmdb()?.let { "Not working – $it" } ?: "Working" }
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(fr) }
@@ -67,6 +68,13 @@ fun DiagnosticsScreen(nav: Navigator) {
             Line("Channels", "${cat.channels.size} · guide for ${cat.epg.size}${if (cat.epgLoading) " (loading)" else ""}")
             Line("Films", "${cat.movies.size}")
             Line("Series", "${cat.series.size}")
+            kidsCheck?.let { (done, total, safe) ->
+                Line(
+                    "Kids check",
+                    if (done >= total) "Done · $safe of $total titles are kid-safe"
+                    else "Checking on TMDB… $done of $total titles · $safe kid-safe so far",
+                )
+            }
             if (cat.status.isNotBlank()) Line("Status", cat.status)
         }
         Section("Providers") {

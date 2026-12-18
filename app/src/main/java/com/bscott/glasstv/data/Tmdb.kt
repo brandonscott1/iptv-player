@@ -143,12 +143,8 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
 
     // ---------------------------------------------------------------- collections
 
-    /** The collection ("The Dark Knight Collection") a film belongs to, if any. */
-    fun movieCollection(id: Int): CollectionRef? {
-        val o = get("/movie/$id", maxAgeMs = MONTH).optJSONObject("belongs_to_collection") ?: return null
-        val cid = o.optInt("id").takeIf { it > 0 } ?: return null
-        return CollectionRef(cid, o.optString("name"), o.str("poster_path")?.let { IMG + "w342" + it }, o.str("backdrop_path")?.let { IMG + "w780" + it })
-    }
+    /** The collection ("The Dark Knight Collection") a film belongs to, if any (shares the kids-check request). */
+    fun movieCollection(id: Int): CollectionRef? = movieFacts(id).collection
 
     /** A collection's films in release order. */
     fun collection(id: Int): CollectionInfo? {
@@ -184,36 +180,77 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         return out
     }
 
-    /** UK rating U/PG (or US G/PG when there's no UK one). */
-    fun movieKidsSafe(id: Int): Boolean {
-        val res = get("/movie/$id/release_dates", maxAgeMs = MONTH).optJSONArray("results") ?: return false
+    /** Just the TMDB id for a title (a search, no details). */
+    fun findId(tv: Boolean, name: String, year: String?): Int? {
+        val title = cleanTitle(name)
+        if (title.isBlank()) return null
+        val path = if (tv) "/search/tv" else "/search/movie"
+        val yearKey = if (tv) "first_air_date_year" else "year"
+        val params = mutableMapOf("query" to title, "include_adult" to "false")
+        if (!year.isNullOrBlank()) params[yearKey] = year
+        var results = get(path, params, MONTH).optJSONArray("results") ?: JSONArray()
+        if (results.length() == 0 && !year.isNullOrBlank()) {
+            results = get(path, mapOf("query" to title, "include_adult" to "false"), MONTH).optJSONArray("results") ?: JSONArray()
+        }
+        return if (tv) pick(results, title, "name", "first_air_date", year) else pick(results, title, "title", "release_date", year)
+    }
+
+    /**
+     * Everything the kids check needs about a film in one request: its UK rating (US if no UK one),
+     * genres, popularity and collection. safe = null when there's no rating at all.
+     */
+    fun movieFacts(id: Int): KidsFacts {
+        val o = get("/movie/$id", mapOf("append_to_response" to "release_dates"), MONTH)
+        val res = o.optJSONObject("release_dates")?.optJSONArray("results")
         fun cert(country: String): String? {
+            if (res == null) return null
             for (i in 0 until res.length()) {
-                val o = res.optJSONObject(i) ?: continue
-                if (o.optString("iso_3166_1") != country) continue
-                val d = o.optJSONArray("release_dates") ?: continue
+                val r = res.optJSONObject(i) ?: continue
+                if (r.optString("iso_3166_1") != country) continue
+                val d = r.optJSONArray("release_dates") ?: continue
                 for (j in 0 until d.length()) d.optJSONObject(j)?.optString("certification")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
             }
             return null
         }
         val gb = cert("GB")
-        if (gb != null) return gb in KIDS_GB
-        return cert("US") in setOf("G", "PG")
+        val us = cert("US")
+        val safe = when {
+            o.optBoolean("adult") -> false
+            gb != null -> gb in KIDS_GB
+            us != null -> us in setOf("G", "PG")
+            else -> null
+        }
+        val coll = o.optJSONObject("belongs_to_collection")?.let { c ->
+            c.optInt("id").takeIf { it > 0 }?.let { cid ->
+                CollectionRef(cid, c.optString("name"), c.str("poster_path")?.let { IMG + "w342" + it }, c.str("backdrop_path")?.let { IMG + "w780" + it })
+            }
+        }
+        return KidsFacts(safe, genreIds(o), o.optDouble("popularity", 0.0), coll)
     }
 
-    /** Pre-school/children's ratings, or TMDB's "Kids" genre without a teen/adult rating. */
-    fun tvKidsSafe(id: Int): Boolean {
+    /** The same for a series: children's ratings (or TMDB's Kids genre without a teen/adult rating). */
+    fun tvFacts(id: Int): KidsFacts {
         val o = get("/tv/$id", mapOf("append_to_response" to "content_ratings"), MONTH)
         val ratings = HashMap<String, String>()
         o.optJSONObject("content_ratings")?.optJSONArray("results")?.let { a ->
             for (i in 0 until a.length()) a.optJSONObject(i)?.let { r -> ratings[r.optString("iso_3166_1")] = r.optString("rating").trim() }
         }
-        val genres = o.optJSONArray("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optInt("id") } }.orEmpty()
+        val genres = genreIds(o)
         val us = ratings["US"]
         val gb = ratings["GB"]
-        if (us in setOf("TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G") || gb in KIDS_GB) return true
-        return 10762 in genres && us !in setOf("TV-PG", "TV-14", "TV-MA") && gb !in setOf("12", "12A", "15", "18")
+        val teen = us in setOf("TV-PG", "TV-14", "TV-MA") || gb in setOf("12", "12A", "15", "18")
+        val safe = when {
+            o.optBoolean("adult") -> false
+            us in setOf("TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G") || gb in KIDS_GB -> true
+            10762 in genres && !teen -> true
+            ratings.values.any { it.isNotBlank() } -> false
+            else -> null
+        }
+        return KidsFacts(safe, genres, o.optDouble("popularity", 0.0), null)
     }
+
+    private fun genreIds(o: JSONObject): List<Int> =
+        o.optJSONArray("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optInt("id") } }.orEmpty()
 
     fun imdbId(tv: Boolean, id: Int): String? =
         runCatching { get(if (tv) "/tv/$id/external_ids" else "/movie/$id/external_ids", maxAgeMs = 30L * 24 * 60 * 60 * 1000) }
@@ -413,3 +450,9 @@ data class CollectionInfo(
 private val KIDS_GB = setOf("U", "PG")
 private const val WEEK = 7L * 24 * 60 * 60 * 1000
 private const val MONTH = 30L * 24 * 60 * 60 * 1000
+
+/** What the kids check learns about a title. */
+data class KidsFacts(val safe: Boolean?, val genres: List<Int>, val popularity: Double, val collection: CollectionRef?) {
+    /** Family or Kids genre (not just Animation, which includes grown-up cartoons). */
+    val familyGenre: Boolean get() = 10751 in genres || 10762 in genres
+}
