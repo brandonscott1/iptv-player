@@ -1152,36 +1152,59 @@ class Repository(private val context: Context) {
         fun ratingOf(tv: Boolean, key: String) = ratings[(if (tv) "s:" else "f:") + key]?.first ?: 0
         val disliked = ratings.filterValues { it.first < 0 }.keys.mapTo(HashSet()) { it.substringAfter(':') }
         class Seed(val kind: String, val refKey: String, val liked: Boolean)
-        val likedSeeds = ratings.entries.filter { it.value.first > 0 }.sortedByDescending { it.value.second }.take(2)
+        val likedSeeds = ratings.entries.filter { it.value.first > 0 }.sortedByDescending { it.value.second }.take(8)
             .map { (id, _) -> Seed(if (id.startsWith("s:")) "episode" else "movie", id.substringAfter(':'), true) }
+        val cutoff = System.currentTimeMillis() - 180L * 24 * 60 * 60 * 1000
         val watchedSeeds = progress.values.asSequence()
-            .filter { it.kind != "catchup" && (it.fraction >= 0.25f) && ratingOf(it.kind == "episode", it.refKey) >= 0 }
+            .filter { it.kind != "catchup" && it.updatedAt > cutoff && (it.fraction >= 0.25f || it.watched) && ratingOf(it.kind == "episode", it.refKey) >= 0 }
             .sortedByDescending { it.updatedAt }
             .distinctBy { it.refKey }
             .filter { w -> likedSeeds.none { it.refKey == w.refKey } }
-            .take(2).map { Seed(it.kind, it.refKey, false) }.toList()
-        val seeds = likedSeeds + watchedSeeds
-        if (seeds.isEmpty()) return@withContext emptyList()
+            .take(15).map { Seed(it.kind, it.refKey, false) }.toList()
+        if (likedSeeds.isEmpty() && watchedSeeds.isEmpty()) return@withContext emptyList()
+        // Your latest title always gets a row; the others take turns, a different set each day.
+        val first = watchedSeeds.firstOrNull() ?: likedSeeds.first()
+        val rest = (likedSeeds + watchedSeeds).filter { it !== first }
+        val day = (System.currentTimeMillis() / 86_400_000L).toInt()
+        val rotated = if (rest.isEmpty()) rest else (rest.indices).map { rest[(it + day * 2) % rest.size] }
+        val candidates = listOf(first) + rotated
         val matcher = matcherOf(cat)
-        seeds.mapNotNull { w ->
-            val tv = w.kind == "episode"
+        val rows = ArrayList<TmdbRow>()
+        val usedKeys = HashSet<String>()
+        for (w in candidates.take(8)) {
+            if (rows.size >= 3) break
+            byw(w.kind, w.refKey, w.liked, cat, client, matcher, seen, disliked, usedKeys)?.let { rows.add(it) }
+        }
+        rows
+    }
+
+    private suspend fun byw(
+        kind: String, refKey: String, liked: Boolean, cat: Catalogue, client: TmdbClient, matcher: LibraryMatcher,
+        seen: Set<String>, disliked: Set<String>, usedKeys: MutableSet<String>,
+    ): TmdbRow? {
+        return run {
+            val tv = kind == "episode"
             val (name, id) = if (tv) {
-                val s = cat.seriesByKey[w.refKey] ?: return@mapNotNull null
+                val s = cat.seriesByKey[refKey] ?: return@run null
                 s.name to (s.tmdbId ?: _tmdb.value[s.key]?.id ?: runCatching { tmdbForSeries(s) }.getOrNull()?.id)
             } else {
-                val m = cat.movieByKey[w.refKey] ?: return@mapNotNull null
+                val m = cat.movieByKey[refKey] ?: return@run null
                 m.name to (m.tmdbId ?: _tmdb.value[m.key]?.id ?: runCatching { tmdbForMovie(m) }.getOrNull()?.id)
             }
-            id ?: return@mapNotNull null
+            id ?: return@run null
             val keys = HashSet<String>()
             val items = runCatching { client.recommendations(tv, id) }.getOrNull().orEmpty().mapNotNull { t ->
                 val (key, title, year) = if (tv) matcher.series(t)?.let { Triple(it.key, it.name, it.year) } ?: return@mapNotNull null
                 else matcher.movie(t)?.let { Triple(it.key, it.name, it.year) } ?: return@mapNotNull null
-                if (key == w.refKey || key in seen || key in disliked || !keys.add(key)) return@mapNotNull null
+                if (key == refKey || key in seen || key in disliked || key in usedKeys || !keys.add(key)) return@mapNotNull null
                 TmdbRowItem(key, tv, t.id, t.title.ifBlank { title }, t.year ?: year, t.rating, t.poster, t.backdrop)
             }.take(20)
             if (items.size < 4) null
-            else TmdbRow("byw-${w.refKey}", "Because you ${if (w.liked) "liked" else "watched"} ${ChannelMatcher.cleanVodTitle(name)}", tv, items)
+            else {
+                // Rows don't repeat each other's titles.
+                usedKeys.addAll(items.take(8).map { it.key })
+                TmdbRow("byw-${refKey}", "Because you ${if (liked) "liked" else "watched"} ${ChannelMatcher.displayTitle(name)}", tv, items)
+            }
         }
     }
 

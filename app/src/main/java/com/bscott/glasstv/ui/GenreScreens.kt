@@ -158,13 +158,15 @@ fun GenreScreen(nav: Navigator, tv: Boolean, id: Int) {
                 size = 13.sp, color = G.TextDim, maxLines = 3, modifier = Modifier.padding(horizontal = G.SafeH).width(720.dp),
             )
         }
+        val fast = rememberFastScroll()
+        Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(7),
             state = grid,
             contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 8.dp, bottom = G.SafeV),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
-            modifier = Modifier.fillMaxSize().pageKeys(rows = 2),
+            modifier = Modifier.fillMaxSize().pageKeys(rows = 2).fastScroll(fast),
         ) {
             items(sorted, key = { it }) { k ->
                 if (tv) {
@@ -175,6 +177,16 @@ fun GenreScreen(nav: Navigator, tv: Boolean, id: Int) {
                     ArtCard(tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), m.name, m.year ?: "", null, width = 104.dp, height = 156.dp) { nav.go(Route.Film(m.key)) }
                 }
             }
+        }
+        FastScrollBubble(fast, grid) { i ->
+            sorted.getOrNull(i)?.let { key ->
+                when (sort) {
+                    GenreSort.AZ -> initialOf((if (tv) cat.seriesByKey[key]?.name else cat.movieByKey[key]?.name).orEmpty())
+                    GenreSort.NEWEST -> (if (tv) cat.seriesByKey[key]?.year else cat.movieByKey[key]?.year) ?: positionLabel(i, sorted.size)
+                    GenreSort.POPULAR -> positionLabel(i, sorted.size)
+                }
+            }
+        }
         }
     }
 }

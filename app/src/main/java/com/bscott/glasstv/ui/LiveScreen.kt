@@ -80,6 +80,39 @@ private enum class LiveMode { LIST, BANNER, NONE }
 private const val ALL = "All"
 private const val FAVS = "Favourites"
 
+/** Small pictures copied from the video on screen (for scrubbing thumbnails). No second connection. */
+object VideoFrames {
+    @Volatile var view: PlayerView? = null
+
+    /** The frame showing now, 320px wide; null if the device won't copy video frames, or it's black. */
+    suspend fun grab(): android.graphics.Bitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        val sv = view?.videoSurfaceView as? android.view.SurfaceView ?: return@withContext null
+        if (sv.width <= 0 || sv.height <= 0 || !sv.holder.surface.isValid) return@withContext null
+        val w = 320
+        val h = (w.toFloat() * sv.height / sv.width).toInt().coerceIn(90, 320)
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val code = kotlinx.coroutines.suspendCancellableCoroutine<Int> { cont ->
+            try {
+                android.view.PixelCopy.request(sv, bmp, { r -> if (cont.isActive) cont.resumeWith(Result.success(r)) }, android.os.Handler(android.os.Looper.getMainLooper()))
+            } catch (t: Throwable) { if (cont.isActive) cont.resumeWith(Result.success(-1)) }
+        }
+        if (code != android.view.PixelCopy.SUCCESS) { bmp.recycle(); lastError = true; return@withContext null }
+        lastError = false
+        if (isBlack(bmp)) { bmp.recycle(); null } else bmp
+    }
+
+    /** Whether the last grab failed outright (not just a black frame). */
+    @Volatile var lastError = false
+
+    private fun isBlack(b: android.graphics.Bitmap): Boolean {
+        for (yi in 1..5) for (xi in 1..5) {
+            val p = b.getPixel(b.width * xi / 6, b.height * yi / 6)
+            if (((p shr 16) and 0xFF) + ((p shr 8) and 0xFF) + (p and 0xFF) > 36) return false
+        }
+        return true
+    }
+}
+
 @Composable
 fun VideoSurface(modifier: Modifier = Modifier) {
     if (com.bscott.glasstv.PreviewMode.enabled) {
@@ -108,10 +141,11 @@ fun VideoSurface(modifier: Modifier = Modifier) {
                 keepScreenOn = true // only while a video surface is showing
                 player = exo
                 view = this
+                VideoFrames.view = this
             }
         },
     )
-    DisposableEffect(Unit) { onDispose { view?.player = null } }
+    DisposableEffect(Unit) { onDispose { view?.player = null; if (VideoFrames.view === view) VideoFrames.view = null } }
 }
 
 @Composable

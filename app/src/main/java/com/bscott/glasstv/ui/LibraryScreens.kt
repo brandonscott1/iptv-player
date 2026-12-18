@@ -178,13 +178,16 @@ fun PosterGridScreen(
         if (shown.isEmpty()) {
             T(if (loading) "Loading…" else "Nothing here yet.", size = 14.sp, color = G.TextDim, modifier = Modifier.padding(horizontal = G.SafeH, vertical = 20.dp))
         }
+        val fast = rememberFastScroll()
+        val alphabetical = remember(shown) { looksAlphabetical(shown.map { it.title }) }
+        Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(7),
             state = gridState,
             contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 16.dp, bottom = G.SafeV),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
-            modifier = Modifier.fillMaxSize().pageKeys(rows = 3),
+            modifier = Modifier.fillMaxSize().pageKeys(rows = 3).fastScroll(fast),
         ) {
             itemsIndexed(shown, key = { _, e -> e.key }) { i, e ->
                 PosterCard(
@@ -194,6 +197,10 @@ fun PosterGridScreen(
                     onClick = { onOpen(e) },
                 )
             }
+        }
+        FastScrollBubble(fast, gridState) { i ->
+            shown.getOrNull(i)?.let { if (alphabetical) initialOf(it.title) else positionLabel(i, shown.size) }
+        }
         }
     }
 

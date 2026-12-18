@@ -19,6 +19,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.media3.common.TrackSelectionOverride
@@ -283,6 +286,80 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         poke()
     }
 
+    // ---- Scrubbing: Left/Right move a marker (faster the longer you hold), with a picture of that
+    // point above it; the video jumps there when you stop (or press OK). Back cancels.
+    // Pictures come from the video itself (paused, jumping to the nearest keyframe), so there's
+    // never a second connection to the provider.
+    var scrubTo by remember { mutableStateOf<Long?>(null) }
+    var scrubFrom by remember { mutableLongStateOf(0L) }
+    var scrubResume by remember { mutableStateOf(false) }
+    var scrubTick by remember { mutableIntStateOf(0) }
+    var thumb by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val thumbs = remember { android.util.LruCache<Long, android.graphics.Bitmap>(40) }
+    var thumbsWork by remember { mutableStateOf(true) }
+    var thumbFails by remember { mutableIntStateOf(0) }
+    fun scrubStep(repeat: Int, forward: Boolean): Long {
+        val s = when {
+            repeat == 0 -> if (forward) 30_000L else 10_000L
+            repeat < 10 -> 15_000L
+            repeat < 25 -> 30_000L
+            else -> 60_000L
+        }
+        return if (forward) s else -s
+    }
+    fun scrubBy(ms: Long) {
+        val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+        if (dur == null) { seekBy(ms); return }
+        if (scrubTo == null) {
+            scrubFrom = exo.currentPosition
+            scrubResume = exo.playWhenReady
+            exo.pause()
+        }
+        val t = ((scrubTo ?: scrubFrom) + ms).coerceIn(0L, maxOf(0L, dur - 1_000))
+        scrubTo = t
+        thumbs.get(t / 10_000)?.let { thumb = it }
+        scrubTick++
+        poke()
+    }
+    fun endScrub(to: Long) {
+        exo.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
+        exo.seekTo(to)
+        position = to
+        if (scrubResume) exo.play()
+        scrubTo = null
+        thumb = null
+        poke()
+    }
+    fun commitScrub() { scrubTo?.let { endScrub(it) } }
+    fun cancelScrub() { if (scrubTo != null) endScrub(scrubFrom) }
+    // Stopped pressing: go there.
+    LaunchedEffect(scrubTick) { if (scrubTo != null) { delay(1_600); commitScrub() } }
+    // Preview: jump the paused video to the nearest keyframe, then copy a small picture of it.
+    LaunchedEffect(scrubTo) {
+        val t = scrubTo ?: return@LaunchedEffect
+        delay(200)
+        exo.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        exo.seekTo(t)
+        if (!thumbsWork) return@LaunchedEffect
+        val bucket = t / 10_000
+        thumbs.get(bucket)?.let { thumb = it; return@LaunchedEffect }
+        val start = System.currentTimeMillis()
+        delay(80)
+        while (exo.playbackState == Player.STATE_BUFFERING && System.currentTimeMillis() - start < 5_000) delay(50)
+        if (exo.playbackState != Player.STATE_READY) return@LaunchedEffect
+        delay(140) // let the frame reach the screen
+        val bmp = VideoFrames.grab()
+        if (bmp != null) {
+            thumbs.put(bucket, bmp)
+            thumb = bmp
+            thumbFails = 0
+        } else if (VideoFrames.lastError) {
+            // This device won't copy video frames: just show the time.
+            if (++thumbFails >= 3) thumbsWork = false
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = scrubTo != null) { cancelScrub() }
+
     val fr = remember { FocusRequester() }
     val buttonsFr = remember { FocusRequester() }
     val iconsFr = remember { FocusRequester() }
@@ -366,6 +443,11 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                 if (iconsFocused) {
                     return@onKeyEvent if (e.key == Key.DirectionDown) { requestFocusSafely(fr); poke(); true } else { poke(); false }
                 }
+                if (scrubTo != null) when (e.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar, Key.MediaPlay -> { commitScrub(); return@onKeyEvent true }
+                    Key.MediaPause -> { scrubResume = false; commitScrub(); return@onKeyEvent true }
+                    else -> {}
+                }
                 if (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter) {
                     skipOffer?.let { (_, seg) -> exo.seekTo(seg.endMs); position = seg.endMs; return@onKeyEvent true }
                     if (showNext) { playNext(); return@onKeyEvent true }
@@ -378,13 +460,15 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                     }
                     Key.MediaPlay -> { exo.play(); poke(); true }
                     Key.MediaPause -> { exo.pause(); poke(); true }
-                    Key.DirectionLeft, Key.MediaRewind -> { seekBy(-10_000); true }
-                    Key.DirectionRight, Key.MediaFastForward -> { seekBy(30_000); true }
+                    Key.DirectionLeft, Key.MediaRewind -> { scrubBy(scrubStep(e.nativeKeyEvent.repeatCount, false)); true }
+                    Key.DirectionRight, Key.MediaFastForward -> { scrubBy(scrubStep(e.nativeKeyEvent.repeatCount, true)); true }
                     Key.DirectionDown -> {
+                        if (scrubTo != null) return@onKeyEvent true
                         if (overlay) requestFocusSafely(buttonsFr)
                         poke(); true
                     }
                     Key.DirectionUp -> {
+                        if (scrubTo != null) return@onKeyEvent true
                         if (overlay) requestFocusSafely(iconsFr)
                         poke(); true
                     }
@@ -546,7 +630,12 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                         }
                     }
                     Spacer(Modifier.height(16.dp))
-                    Scrubber(position, duration, seekLabel)
+                    val shownAt = scrubTo ?: position
+                    Scrubber(
+                        shownAt, duration,
+                        scrubTo?.let { (if (it >= scrubFrom) "+" else "−") + clockTime(kotlin.math.abs(it - scrubFrom)) } ?: seekLabel,
+                        scrubbing = scrubTo != null, thumb = thumb, thumbs = thumbsWork,
+                    )
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(
@@ -628,11 +717,45 @@ private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVecto
 
 /** tvOS-style progress: thin bar, elapsed time riding under the playhead, time left on the right. */
 @Composable
-private fun Scrubber(position: Long, duration: Long, seekLabel: String?) {
+private fun Scrubber(
+    position: Long, duration: Long, seekLabel: String?,
+    scrubbing: Boolean = false, thumb: android.graphics.Bitmap? = null, thumbs: Boolean = false,
+) {
     val frac = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val density = androidx.compose.ui.platform.LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val w = maxWidth
         Column {
+            if (scrubbing) {
+                // Picture of the point you're on, floating above the marker (takes no space).
+                val cardW = if (thumbs) 256.dp else 110.dp
+                val cardH = if (thumbs) 144.dp else 0.dp
+                val x = (w * frac - cardW / 2).coerceIn(0.dp, (w - cardW).coerceAtLeast(0.dp))
+                Box(
+                    Modifier.layout { m, _ ->
+                        val p = m.measure(androidx.compose.ui.unit.Constraints())
+                        layout(0, 0) { p.place(with(density) { x.roundToPx() }, -p.height - with(density) { 14.dp.roundToPx() }) }
+                    },
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(cardW)) {
+                        if (thumbs) {
+                            Box(
+                                Modifier.width(cardW).height(cardH).clip(RoundedCornerShape(10.dp)).background(Color(0xFF15161A))
+                                    .border(2.dp, Color.White, RoundedCornerShape(10.dp)),
+                            ) {
+                                if (thumb != null) androidx.compose.foundation.Image(
+                                    thumb.asImageBitmap(), contentDescription = null,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xE6FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                            T(clockTime(position), size = 14.sp, weight = FontWeight.Bold, color = Color.Black)
+                        }
+                    }
+                }
+            }
             Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
                 Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
             }
