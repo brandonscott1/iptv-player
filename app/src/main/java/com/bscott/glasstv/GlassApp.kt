@@ -23,7 +23,11 @@ class GlassApp : Application(), ImageLoaderFactory {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
-                com.bscott.glasstv.data.Diag.log("Crash", "${e.javaClass.simpleName}: ${e.message} · " + e.stackTrace.take(4).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" })
+                val where = e.stackTrace.filter { it.className.startsWith("com.bscott") }.take(4).ifEmpty { e.stackTrace.take(4).toList() }
+                    .joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }
+                val text = "Closed unexpectedly on ${com.bscott.glasstv.data.Smoothness.screen}: ${e.javaClass.simpleName}${e.message?.let { ": " + it.take(120) } ?: ""} · $where"
+                com.bscott.glasstv.data.Diag.recordProblem(text)
+                com.bscott.glasstv.data.Diag.log("Crash", text)
             }
             previous?.uncaughtException(t, e)
         }

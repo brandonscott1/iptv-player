@@ -12,6 +12,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { GlassTvApp() }
         com.bscott.glasstv.data.Smoothness.start()
+        com.bscott.glasstv.data.Watchdog.start()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -282,7 +282,7 @@ class Repository(private val context: Context) {
 
         // TMDB's most popular U/PG family films and children's TV: confirmed without a request each,
         // and ranked first.
-        val matcher = LibraryMatcher(cat)
+        val matcher = matcherOf(cat)
         val day = today()
         runCatching {
             client.discover(false, mapOf("certification_country" to "GB", "certification.lte" to "PG", "with_genres" to "16|10751", "sort_by" to "popularity.desc", "vote_count.gte" to "30"), 12)
@@ -467,7 +467,7 @@ class Repository(private val context: Context) {
         }
         saveFilmCollections()
         // Then every part of those collections that you have (older parts included).
-        val matcher = LibraryMatcher(cat)
+        val matcher = matcherOf(cat)
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<FilmCollection, Double>>()
         for (chunk in ids.toList().chunked(3)) {
             Background.awaitQuiet()
@@ -920,7 +920,7 @@ class Repository(private val context: Context) {
     suspend fun searchPerson(query: String, cat: Catalogue): PersonResults? = withContext(Dispatchers.IO) {
         val client = tmdbClient() ?: return@withContext null
         val p = runCatching { client.person(query) }.getOrNull() ?: return@withContext null
-        val matcher = LibraryMatcher(cat)
+        val matcher = matcherOf(cat)
         val films = p.credits.filter { !it.tv }.mapNotNull { matcher.movie(it) }.distinctBy { it.key }.take(30)
         val series = p.credits.filter { it.tv }.mapNotNull { matcher.series(it) }.distinctBy { it.key }.take(30)
         if (films.isEmpty() && series.isEmpty()) null else PersonResults(p.name, films, series)
@@ -948,7 +948,7 @@ class Repository(private val context: Context) {
         if (previewCast != null) return@withContext PersonResults(name, cat.movies.filter { it.key != exceptKey }.take(6), cat.series.filter { it.key != exceptKey }.take(3))
         val client = tmdbClient() ?: return@withContext PersonResults(name, emptyList(), emptyList())
         val credits = runCatching { client.personCredits(personId) }.getOrDefault(emptyList())
-        val matcher = LibraryMatcher(cat)
+        val matcher = matcherOf(cat)
         PersonResults(
             name,
             credits.filter { !it.tv }.mapNotNull { matcher.movie(it) }.filter { it.key != exceptKey }.distinctBy { it.key }.take(20),
@@ -1002,7 +1002,7 @@ class Repository(private val context: Context) {
             .take(2).map { Seed(it.kind, it.refKey, false) }.toList()
         val seeds = likedSeeds + watchedSeeds
         if (seeds.isEmpty()) return@withContext emptyList()
-        val matcher = LibraryMatcher(cat)
+        val matcher = matcherOf(cat)
         seeds.mapNotNull { w ->
             val tv = w.kind == "episode"
             val (name, id) = if (tv) {
@@ -1109,11 +1109,23 @@ class Repository(private val context: Context) {
     private var matcherFor: Pair<List<VodItem>, List<SeriesItem>>? = null
     private var matcher: LibraryMatcher? = null
 
+    /** Title lookups over a library are costly to build: keep the last few and share them. */
+    private val matchers = ArrayList<Pair<Pair<List<VodItem>, List<SeriesItem>>, LibraryMatcher>>()
+
+    @Synchronized
+    private fun matcherOf(cat: Catalogue): LibraryMatcher {
+        matchers.firstOrNull { it.first.first === cat.movies && it.first.second === cat.series }?.let { return it.second }
+        val m = LibraryMatcher(cat)
+        matchers.add(0, (cat.movies to cat.series) to m)
+        while (matchers.size > 3) matchers.removeAt(matchers.size - 1)
+        return m
+    }
+
     /** Rows matched against what this profile can see (hidden categories/languages respected). */
     val tmdbRows: StateFlow<TmdbRows> = combine(_tmdbLists, visible) { lists, cat ->
         if (lists.defs.isEmpty() || (cat.movies.isEmpty() && cat.series.isEmpty())) return@combine TmdbRows(updatedAt = lists.updatedAt)
         val m = if (matcherFor?.first === cat.movies && matcherFor?.second === cat.series) matcher!!
-        else LibraryMatcher(cat).also { matcher = it; matcherFor = cat.movies to cat.series }
+        else matcherOf(cat).also { matcher = it; matcherFor = cat.movies to cat.series }
         buildTmdbRows(lists, m)
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, TmdbRows())
 

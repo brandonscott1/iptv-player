@@ -22,8 +22,26 @@ object Diag {
     /** Usernames/passwords of the configured providers, to blank out of messages. */
     @Volatile var secrets: () -> List<String> = { emptyList() }
 
+    private var prefs: android.content.SharedPreferences? = null
+
+    /** Remembers a crash or freeze so Halo can show it the next time it opens. */
+    fun recordProblem(text: String) {
+        runCatching { prefs?.edit()?.putString("lastProblem", redact(text).take(600))?.putLong("lastProblemAt", System.currentTimeMillis())?.commit() }
+    }
+
+    /** The problem from last time (once), or null. */
+    fun takeLastProblem(): String? {
+        val p = prefs ?: return null
+        val text = p.getString("lastProblem", null) ?: return null
+        val at = p.getLong("lastProblemAt", 0L)
+        p.edit().remove("lastProblem").apply()
+        val time = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.UK).format(java.util.Date(at))
+        return "$time · $text"
+    }
+
     @Synchronized
     fun init(context: Context) {
+        prefs = context.getSharedPreferences("halo-diag", Context.MODE_PRIVATE)
         val f = File(context.filesDir, "diagnostics.log")
         file = f
         runCatching {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -184,6 +185,9 @@ fun GlassTvApp() {
             }
             // Top-right, under the clock: clear of the Live TV list and tab bar.
             NoticeHost(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV + 34.dp, end = G.SafeH).widthIn(max = 460.dp))
+            // A crash or freeze from last time: shown once so it can be reported.
+            var lastProblem by remember { mutableStateOf(if (com.bscott.glasstv.PreviewMode.enabled) null else com.bscott.glasstv.data.Diag.takeLastProblem()) }
+            lastProblem?.let { text -> ProblemDialog(text) { lastProblem = null } }
             // Start-up screen only when a profile is opened from the picker: it stays while the
             // library loads behind it (at least long enough for the ring, at most 8s).
             var splash by remember { mutableStateOf(false) }
@@ -216,6 +220,26 @@ private fun NoticeHost(modifier: Modifier) {
     AnimatedVisibility(visible = text != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         Box(Modifier.glass(corner = 20.dp, tint = G.GlassStrong).padding(horizontal = 18.dp, vertical = 9.dp)) {
             T(text.orEmpty(), size = 13.sp, maxLines = 2)
+        }
+    }
+}
+
+/** "Halo had a problem last time" with the details, until OK. */
+@Composable
+private fun ProblemDialog(text: String, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
+        androidx.compose.foundation.layout.Column(
+            Modifier.widthIn(max = 640.dp).glass(corner = 22.dp).padding(28.dp),
+        ) {
+            T("Halo had a problem last time", size = 20.sp, weight = androidx.compose.ui.text.font.FontWeight.Bold)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+            T(text, size = 13.sp, color = G.TextDim, maxLines = 10)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+            T("Take a photo of this and send it over – it says exactly where it went wrong.", size = 12.sp, color = G.TextFaint, maxLines = 2)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
+            PillButton("OK", null, onDismiss, focusRequester = fr)
         }
     }
 }

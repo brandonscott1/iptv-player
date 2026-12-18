@@ -87,3 +87,30 @@ object Smoothness {
         if (window.size < 30) null else window.count { it.second } * 100 / window.size
     }
 }
+
+/**
+ * Freeze detector: if the interface thread doesn't respond for 4 seconds, records where it's
+ * stuck (shown in Diagnostics and on the next start).
+ */
+object Watchdog {
+    fun start() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread({
+            var reported = false
+            while (true) {
+                val ran = java.util.concurrent.atomic.AtomicBoolean(false)
+                main.post { ran.set(true) }
+                Thread.sleep(4_000)
+                if (ran.get()) { reported = false; continue }
+                if (reported) continue
+                reported = true
+                val trace = android.os.Looper.getMainLooper().thread.stackTrace
+                val app = trace.filter { it.className.startsWith("com.bscott") }.take(5)
+                val where = (trace.take(2) + app).distinct().joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                val text = "Froze on ${Smoothness.screen} · $where"
+                Diag.recordProblem(text)
+                Diag.log("Frozen", text)
+            }
+        }, "halo-watchdog").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+}
