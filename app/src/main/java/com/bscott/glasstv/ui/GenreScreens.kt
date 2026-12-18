@@ -32,7 +32,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,6 +62,9 @@ fun GenresGrid(tv: Boolean, state: LazyGridState, nav: Navigator) {
     val counts by produceState(emptyMap<Int, Int>(), tv, if (tv) cat.series else cat.movies) {
         value = runCatching { repo.genreCounts(tv, cat) }.getOrDefault(emptyMap())
     }
+    val art by produceState(emptyMap<Int, String>(), tv, if (tv) cat.series else cat.movies) {
+        value = runCatching { repo.genreArt(tv, cat) }.getOrDefault(emptyMap())
+    }
     val genres = if (tv) TV_GENRES else MOVIE_GENRES
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),
@@ -75,6 +81,19 @@ fun GenresGrid(tv: Boolean, state: LazyGridState, nav: Navigator) {
                 modifier = Modifier.fillMaxWidth().aspectRatio(2.1f),
             ) {
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b)))) {
+                    art[id]?.let { url ->
+                        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        // The genre's colour washes in from the bottom-left so the name stays readable.
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.linearGradient(
+                                    0f to a.copy(alpha = 0.92f), 0.45f to b.copy(alpha = 0.6f), 1f to Color.Transparent,
+                                    start = Offset(0f, Float.POSITIVE_INFINITY), end = Offset(Float.POSITIVE_INFINITY, 0f),
+                                ),
+                            ),
+                        )
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0x99000000))))
+                    }
                     Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
                         T(name, size = 18.sp, weight = FontWeight.Bold, maxLines = 2)
                         counts[id]?.takeIf { it > 0 }?.let { n ->

@@ -517,6 +517,10 @@ class ScreenshotTest {
     }
 
     @Test fun s27_genres() = shot("27-genres") {
+        GlassApp.repo.genreArtForPreview = mapOf(
+            28 to wide("charge", "racing"), 12 to wide("sintel", "cw0", 2), 16 to wide("coffee", "cw2"), 35 to wide("bbb", "cw1"),
+            14 to wide("spring", "cw3"), 18 to wide("cosmos", "whale"), 27 to wide("sprite", "ep2"), 878 to wide("ed", "ep1"),
+        )
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(com.bscott.glasstv.ui.G.Bg)) {
             com.bscott.glasstv.ui.GenresGrid(false, androidx.compose.foundation.lazy.grid.rememberLazyGridState(), nav(Route.Films))
         }

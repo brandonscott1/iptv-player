@@ -442,6 +442,38 @@ class Repository(private val context: Context) {
         score.entries.sortedByDescending { it.value }.map { it.key }
     }
 
+    private val genreArtCache = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()
+
+    /** Screenshot tests: genre tile pictures to use instead of asking TMDB. */
+    @Volatile var genreArtForPreview: Map<Int, String>? = null
+
+    /**
+     * A wide picture for each genre tile: the most popular title in that genre that you have (TMDB
+     * discover, same first page the genre page uses, cached a week), else TMDB's most popular one.
+     * Never the same picture on two tiles.
+     */
+    suspend fun genreArt(tv: Boolean, cat: Catalogue): Map<Int, String> = withContext(Dispatchers.IO) {
+        genreArtForPreview?.let { return@withContext it }
+        if (com.bscott.glasstv.PreviewMode.enabled) return@withContext emptyMap()
+        val client = tmdbClient() ?: return@withContext emptyMap()
+        val sig = "$tv|${if (tv) cat.series.size else cat.movies.size}"
+        genreArtCache[sig]?.let { return@withContext it }
+        val matcher = matcherOf(cat)
+        val used = HashSet<String>()
+        val out = LinkedHashMap<Int, String>()
+        for ((gid, _) in if (tv) TV_GENRES else MOVIE_GENRES) {
+            val list = runCatching {
+                client.discover(tv, mapOf("with_genres" to "$gid", "sort_by" to "popularity.desc", "vote_count.gte" to "20"), 1)
+            }.getOrDefault(emptyList()).filter { it.backdrop != null }
+            val owned = list.filter { t -> (if (tv) matcher.series(t) else matcher.movie(t)) != null }
+            val pick = (owned + list).firstOrNull { it.backdrop !in used } ?: continue
+            used.add(pick.backdrop!!)
+            out[gid] = pick.backdrop
+        }
+        if (out.isNotEmpty()) genreArtCache[sig] = out
+        out
+    }
+
     // ---------------------------------------------------------------- age ratings
 
     private val ratingCache = java.util.concurrent.ConcurrentHashMap<String, String>() // key -> rating, "" = none
