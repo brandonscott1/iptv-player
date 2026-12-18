@@ -441,7 +441,7 @@ class Repository(private val context: Context) {
         loadVerdicts()
         loadFilmCollections()
         cat.movies.forEach { m -> (verdictCollection(m.key) ?: filmCollections[m.key])?.takeIf { it > 0 }?.let(ids::add) }
-        val toFetch = if (kidsChecking) emptyList() else films.filter { verdictCollection(it.first.key) == null && it.first.key !in filmCollections }
+        val toFetch = if (kidsChecking) emptyList() else films.filter { verdictCollection(it.first.key) == null && !filmCollections.containsKey(it.first.key) }
         for (chunk in toFetch.chunked(2)) {
             Background.awaitQuiet()
             kotlinx.coroutines.coroutineScope {
