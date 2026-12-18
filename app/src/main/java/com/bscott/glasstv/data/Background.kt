@@ -21,13 +21,19 @@ object Background {
 
     @Volatile var lastInputAt = 0L
     @Volatile var paused = false
+    /** Nothing heavy in the first minute and a half after Halo opens. */
+    private val startedAt = System.currentTimeMillis()
 
     /** Waits until the remote has been still for a few seconds (and not while video is buffering). */
     suspend fun awaitQuiet() {
         while (true) {
-            val idle = System.currentTimeMillis() - lastInputAt
+            val now = System.currentTimeMillis()
+            val idle = now - lastInputAt
             val loading = GlassApp.playback.session.value?.status == PlayerController.Status.LOADING
-            paused = idle < QUIET_MS || loading
+            val rt = Runtime.getRuntime()
+            val memoryTight = (rt.totalMemory() - rt.freeMemory()) > rt.maxMemory() * 0.75
+            if (memoryTight) System.gc()
+            paused = idle < QUIET_MS || loading || now - startedAt < START_DELAY_MS || memoryTight
             if (!paused) return
             delay(1_000)
         }
@@ -38,6 +44,7 @@ object Background {
         if (GlassApp.playback.session.value?.status == PlayerController.Status.PLAYING) 1_500 else 600
 
     private const val QUIET_MS = 4_000L
+    private const val START_DELAY_MS = 90_000L
 }
 
 /**

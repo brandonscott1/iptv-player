@@ -217,11 +217,19 @@ class Repository(private val context: Context) {
     }
 
     private fun saveVerdicts() {
+        // Streamed straight to the file (no big in-memory JSON copy of every title).
         runCatching {
-            val o = org.json.JSONObject()
-            verdicts.forEach { (k, v) -> o.put(k, v) }
             val tmp = File(verdictsFile.path + ".tmp")
-            tmp.writeText(o.toString())
+            tmp.bufferedWriter().use { w ->
+                w.write("{")
+                var first = true
+                for ((k, v) in verdicts) {
+                    if (!first) w.write(",")
+                    first = false
+                    w.write(org.json.JSONObject.quote(k)); w.write(":"); w.write(org.json.JSONObject.quote(v))
+                }
+                w.write("}")
+            }
             tmp.renameTo(verdictsFile)
         }
     }
@@ -260,6 +268,7 @@ class Repository(private val context: Context) {
             return@withContext
         }
         loadVerdicts()
+        Background.awaitQuiet() // not during the first minute and a half, nor while the remote is in use
 
         fun publish() {
             fun ranked(keys: List<String>) = keys.mapNotNull { k ->
@@ -428,6 +437,7 @@ class Repository(private val context: Context) {
             if (!force && System.currentTimeMillis() - saved.second < 7L * 24 * 60 * 60 * 1000) return@withContext
         }
         val client = tmdbClient() ?: return@withContext
+        Background.awaitQuiet()
         // With a kids profile, the kids check looks every film up anyway (collection included):
         // use what it has found and rebuild when it finishes, instead of asking twice.
         val kidsChecking = store.profiles.value.any { it.kids } && !force
