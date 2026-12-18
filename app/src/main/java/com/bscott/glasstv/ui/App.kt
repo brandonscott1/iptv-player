@@ -107,6 +107,7 @@ class Navigator(initial: List<Route>) {
         private set
 
     fun enterProfile(profile: Profile) {
+        SplashGate.requestedAt = System.currentTimeMillis()
         profileEntries++
         stack.clear()
         stack.addAll(startRoutes(profile).map { nextId++ to it })
@@ -193,10 +194,18 @@ fun GlassTvApp() {
             var splash by remember { mutableStateOf(false) }
             LaunchedEffect(nav.profileEntries) {
                 if (nav.profileEntries == 0 || com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+                // Exactly once per profile choice, and only straight after it: never when moving
+                // between screens, whatever recomposes.
+                val req = SplashGate.requestedAt
+                if (req == 0L || req == SplashGate.shownFor || System.currentTimeMillis() - req > 3_000) return@LaunchedEffect
+                SplashGate.shownFor = req
                 splash = true
                 delay(1_100)
                 var waited = 0
-                while (waited < 6_900 && repo.catalogue.value.let { it.loading || (it.channels.isEmpty() && it.movies.isEmpty() && it.series.isEmpty() && it.errors.isEmpty()) }) {
+                // Until the library is in (at most ~4s more), or straight away if a button is pressed.
+                while (waited < 4_000 && com.bscott.glasstv.data.Background.lastInputAt < req + 1_100 &&
+                    repo.catalogue.value.let { it.channels.isEmpty() && it.movies.isEmpty() && it.series.isEmpty() && it.errors.isEmpty() }
+                ) {
                     delay(100); waited += 100
                 }
                 splash = false
@@ -242,4 +251,10 @@ private fun ProblemDialog(text: String, onDismiss: () -> Unit) {
             PillButton("OK", null, onDismiss, focusRequester = fr)
         }
     }
+}
+
+/** Remembers which profile choice the start-up screen was last shown for (survives recomposition). */
+private object SplashGate {
+    @Volatile var requestedAt = 0L
+    @Volatile var shownFor = 0L
 }
