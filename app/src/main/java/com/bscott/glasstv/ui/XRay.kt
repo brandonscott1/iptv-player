@@ -58,7 +58,7 @@ fun XRayPanel(req: PlayRequest, nav: Navigator, modifier: Modifier = Modifier) {
     val library by produceState<com.bscott.glasstv.data.Repository.PersonResults?>(null, person?.id) {
         value = null
         val p = person ?: return@produceState
-        delay(350)
+        if (!com.bscott.glasstv.PreviewMode.enabled) delay(350)
         value = runCatching { repo.personInLibrary(p.id, p.name, cat, req.refKey) }.getOrNull()
     }
     val firstFr = remember { FocusRequester() }
