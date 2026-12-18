@@ -333,7 +333,9 @@ class Repository(private val context: Context) {
             val checked = v.split('|').getOrNull(1)?.toIntOrNull() ?: 0
             return day - checked > 30
         }
-        val films = cat.movies.filter { needsCheck(it.key) }.sortedByDescending { filmKidsCat[it.key] == true }
+        // Newest films first (most franchises and collections are recent), children's categories first of all.
+        val films = cat.movies.filter { needsCheck(it.key) }
+            .sortedWith(compareByDescending<VodItem> { filmKidsCat[it.key] == true }.thenByDescending { it.year?.toIntOrNull() ?: 0 })
         val series = cat.series.filter { needsCheck(it.key) }.sortedByDescending { seriesKidsCat[it.key] == true }
         val total = cat.movies.size + cat.series.size
         var done = total - films.size - series.size
@@ -343,6 +345,7 @@ class Repository(private val context: Context) {
         if (films.isEmpty() && series.isEmpty()) return@withContext
 
         var sinceSave = 0
+        var sinceRebuild = 2_000 // first rebuild after ~1,000 titles
         var backoff = 0L
         var completed = false
         suspend fun check(key: String, tv: Boolean, name: String, year: String?, knownId: Int?, kidsCat: Boolean) {
@@ -374,11 +377,14 @@ class Repository(private val context: Context) {
                 }
                 done += chunk.size
                 sinceSave += chunk.size
+                sinceRebuild += chunk.size
                 if (sinceSave >= 1_000) {
                     sinceSave = 0
                     saveVerdicts()
                     publish()
                     safe = safeCount()
+                    // Collections fill in as films are checked, not only at the end.
+                    if (sinceRebuild >= 3_000) { sinceRebuild = 0; runCatching { buildCollections(cat, force = true) } }
                 }
                 _kidsCheck.value = Triple(done, total, safe)
                 // A few titles a second at most, low priority, and only while the remote is still.
@@ -463,7 +469,7 @@ class Repository(private val context: Context) {
     private val _collections = MutableStateFlow<List<FilmCollection>>(emptyList())
     /** Film series you have at least two parts of, most popular first. */
     val collections: StateFlow<List<FilmCollection>> = _collections
-    private val collectionsFile = File(context.filesDir, "collections-v1.json")
+    private val collectionsFile = File(context.filesDir, "collections-v2.json")
 
     fun collectionOf(filmKey: String): FilmCollection? = _collections.value.firstOrNull { filmKey in it.filmKeys }
 
@@ -514,9 +520,9 @@ class Repository(private val context: Context) {
         }
         val client = tmdbClient() ?: return@withContext
         Background.awaitQuiet()
-        // With a kids profile, the kids check looks every film up anyway (collection included):
-        // use what it has found and rebuild when it finishes, instead of asking twice.
-        val kidsChecking = store.profiles.value.any { it.kids } && !force
+        // The library check looks every film up anyway (collection included): use what it has
+        // found (it rebuilds collections as it goes) instead of asking twice.
+        val kidsChecking = store.backgroundChecks
         // Which collections do your (newest 2,000 identified) films belong to?
         val films = cat.movies.asSequence()
             .mapNotNull { m -> (m.tmdbId ?: _tmdb.value[m.key]?.id)?.let { m to it } }
@@ -551,13 +557,26 @@ class Repository(private val context: Context) {
                 chunk.map { cid ->
                     async {
                         val info = runCatching { client.collection(cid) }.getOrNull() ?: return@async
-                        val keys = info.parts.mapNotNull { matcher.movie(it)?.key }.distinct()
+                        val keys = info.parts.mapNotNull { matcher.movieStrict(it)?.key }.distinct()
                         if (keys.size >= 2) found.add(FilmCollection(info.id, info.name, info.overview, info.poster, info.backdrop, keys) to info.popularity)
                     }
                 }.forEach { it.await() }
             }
         }
-        val list = found.sortedByDescending { it.second }.map { it.first }
+        // Shared universes (TMDB keyword tags), in release order: Marvel, DC, Wizarding World…
+        val universes = ArrayList<FilmCollection>()
+        for ((uid, title, keyword) in UNIVERSES) {
+            val kw = runCatching { client.keywordId(keyword) }.getOrNull() ?: continue
+            val films = runCatching {
+                client.discover(false, mapOf("with_keywords" to "$kw", "sort_by" to "primary_release_date.asc", "vote_count.gte" to "200"), 5)
+            }.getOrDefault(emptyList())
+            val owned = films.mapNotNull { t -> matcher.movieStrict(t)?.let { it to t } }.distinctBy { it.first.key }
+            if (owned.size >= 3) {
+                val art = owned.firstNotNullOfOrNull { it.second.backdrop }
+                universes.add(FilmCollection(uid, title, null, owned.first().second.poster, art, owned.map { it.first.key }))
+            }
+        }
+        val list = universes + found.sortedByDescending { it.second }.map { it.first }
         _collections.value = list
         runCatching {
             collectionsFile.writeText(org.json.JSONObject().apply {
@@ -1553,3 +1572,12 @@ internal fun providerGenreIds(tv: Boolean, text: String?): Set<Int> {
     if (tv && has("soap")) out.add(10766)
     return out
 }
+
+/** Shared film universes built from TMDB keyword tags (id, title, exact TMDB keyword). */
+private val UNIVERSES = listOf(
+    Triple(-1001, "Marvel Cinematic Universe", "marvel cinematic universe (mcu)"),
+    Triple(-1002, "DC Extended Universe", "dc extended universe (dceu)"),
+    Triple(-1003, "Wizarding World", "wizarding world"),
+    Triple(-1004, "MonsterVerse", "monsterverse"),
+    Triple(-1005, "Middle-earth", "middle-earth (tolkien)"),
+)

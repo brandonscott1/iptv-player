@@ -135,6 +135,16 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
     /** The collection ("The Dark Knight Collection") a film belongs to, if any (shares the kids-check request). */
     fun movieCollection(id: Int): CollectionRef? = movieFacts(id).collection
 
+    /** A TMDB keyword's id by its exact name ("marvel cinematic universe (mcu)"); null if not found. */
+    fun keywordId(name: String): Int? {
+        val a = get("/search/keyword", mapOf("query" to name), MONTH).optJSONArray("results") ?: return null
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            if (o.optString("name").equals(name, ignoreCase = true)) return o.optInt("id").takeIf { it > 0 }
+        }
+        return null
+    }
+
     /** A collection's films in release order. */
     fun collection(id: Int): CollectionInfo? {
         val o = get("/collection/$id", maxAgeMs = MONTH)

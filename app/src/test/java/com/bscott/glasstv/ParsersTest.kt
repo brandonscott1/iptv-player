@@ -288,4 +288,16 @@ class ParsersTest {
         assertEquals(false, l.looksEnglish("Ein geiziger alter Mann wird vom Geist seines ehemaligen Geschäftspartners besucht."))
         assertEquals("English one", l.englishFirst("مردی خسیس و سالخورده", "English one"))
     }
+
+    @Test
+    fun listAndRankPrefixes() {
+        val d = ChannelMatcher::displayTitle
+        assertEquals("Oppenheimer", d("TOP - Oppenheimer"))
+        assertEquals("Klara and the Sun", d("TOP - Klara and the Sun (2026)"))
+        assertEquals("Parasite", d("33. Parasite"))
+        assertEquals("Your Name", d("84.Your.Name."))
+        assertEquals("Top Gun: Maverick", d("Top Gun: Maverick"))
+        assertEquals("2.0", d("2.0"))
+        assertEquals("1917", d("1917"))
+    }
 }

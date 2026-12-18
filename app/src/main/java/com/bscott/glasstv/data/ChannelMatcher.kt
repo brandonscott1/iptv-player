@@ -58,6 +58,10 @@ object ChannelMatcher {
     private val servicePrefix = Regex("^\\s*(?:\\[$SERVICE]|\\($SERVICE\\)|$SERVICE(?:\\s*[-:|▸•]\\s+|\\s+[-:|▸•]\\s*))\\s*", RegexOption.IGNORE_CASE)
     private val trailingYear = Regex("\\s*[\\(\\[]\\s*(?:19|20)\\d{2}\\s*[\\)\\]]\\s*$")
     private val trailingTag = Regex("\\s*[\\(\\[]\\s*(?:us|usa|uk|gb|au|ca|ie|nz|en|eng|multi|sub|subs|dub|4k|uhd|fhd|hd|sd)\\s*[\\)\\]]\\s*$", RegexOption.IGNORE_CASE)
+    // Provider list tags ("TOP - Oppenheimer", "TOP 10: …", "NEW | …") and chart numbers ("33. Parasite").
+    private val listPrefix = Regex("^\\s*(?:top\\s*\\d{0,3}|new|hot|trending|latest|best)\\s*[-:|•]\\s*", RegexOption.IGNORE_CASE)
+    private val rankPrefix = Regex("^\\s*\\d{1,3}\\.\\s*(?=[^\\d\\s.])")
+    private val DOTTED = Regex("[A-Za-z]\\.[A-Za-z]")
     private val trailingDashYear = Regex("\\s+-\\s*(?:19|20)\\d{2}\\s*$")
 
     /**
@@ -70,7 +74,11 @@ object ChannelMatcher {
         repeat(3) {
             s = vodPrefix.replace(s, "")
             s = servicePrefix.replace(s, "")
+            s = listPrefix.replace(s, "")
+            s = rankPrefix.replace(s, "")
         }
+        // "Your.Name." → "Your Name" (dots used instead of spaces).
+        if (' ' !in s && DOTTED.containsMatchIn(s)) s = s.replace('.', ' ').trim()
         repeat(4) {
             s = trailingTag.replace(s, "")
             s = trailingYear.replace(s, "")

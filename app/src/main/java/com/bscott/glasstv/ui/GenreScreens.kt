@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -166,7 +167,7 @@ private fun SortChip(label: String, selected: Boolean, focusRequester: FocusRequ
         tint = if (selected) Color(0x40FFFFFF) else G.Chip,
         modifier = Modifier.height(34.dp),
     ) {
-        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxHeight().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             T(label, size = 13.sp, weight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
         }
     }

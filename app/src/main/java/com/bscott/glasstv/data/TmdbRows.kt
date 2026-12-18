@@ -117,6 +117,13 @@ class LibraryMatcher(cat: Catalogue) {
     fun movie(t: TmdbListItem): VodItem? =
         moviesById[t.id] ?: choose(candidates(moviesByTitle, t), t.year) { it.year }
 
+    /** For collections: same TMDB id, or same title AND release year within one (never title alone). */
+    fun movieStrict(t: TmdbListItem): VodItem? {
+        moviesById[t.id]?.let { return it }
+        val y = t.year?.toIntOrNull() ?: return null
+        return candidates(moviesByTitle, t).firstOrNull { m -> m.year?.toIntOrNull()?.let { kotlin.math.abs(it - y) <= 1 } == true }
+    }
+
     fun series(t: TmdbListItem): SeriesItem? =
         seriesById[t.id] ?: choose(candidates(seriesByTitle, t), t.year) { it.year }
 
