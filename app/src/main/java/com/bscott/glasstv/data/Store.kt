@@ -153,6 +153,11 @@ class Store(private val context: Context) {
         get() = global.getString("wyzieKey", "") ?: ""
         set(v) { global.edit().putString("wyzieKey", v.trim()).apply() }
 
+    /** Full-library TMDB checks in the background (kids check, film collections). Off until switched on. */
+    var backgroundChecks: Boolean
+        get() = global.getBoolean("backgroundChecks", false)
+        set(v) { global.edit().putBoolean("backgroundChecks", v).apply() }
+
     var tmdbKey: String
         get() = global.getString("tmdbKey", "") ?: ""
         set(v) { global.edit().putString("tmdbKey", v.trim()).apply() }

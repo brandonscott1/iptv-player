@@ -254,6 +254,38 @@ class Repository(private val context: Context) {
             }
     }
 
+    /** Without background checks: kids titles from children's categories plus anything already checked. */
+    private fun watchKidsLight() = scope.launch {
+        kotlinx.coroutines.flow.combine(
+            _catalogue.map { it.movies to it.series }.distinctUntilChanged { a, b -> a.first === b.first && a.second === b.second },
+            store.profiles.map { list -> list.any { it.kids } }.distinctUntilChanged(),
+        ) { lists, anyKids -> lists to anyKids }
+            .collectLatest { (lists, anyKids) ->
+                if (!anyKids || (lists.first.isEmpty() && lists.second.isEmpty())) return@collectLatest
+                kotlinx.coroutines.delay(5_000)
+                withContext(Background.dispatcher) {
+                    val cat = _catalogue.value
+                    loadVerdicts()
+                    fun inKidsCategory(cats: List<String?>) = cats.any { it != null && KIDS_CATEGORY.containsMatchIn(it) }
+                    val films = cat.movies.filter { m -> verdictOf(m.key) == 'y' || (verdictOf(m.key) == null && inKidsCategory(listOf(m.category) + m.sources.map { it.category })) }.map { it.key }
+                    val series = cat.series.filter { sItem -> verdictOf(sItem.key) == 'y' || (verdictOf(sItem.key) == null && inKidsCategory(listOf(sItem.category) + sItem.versions.map { it.category })) }.map { it.key }
+                    _kids.value = KidsSet(films, series)
+                }
+            }
+    }
+
+    private fun loadSavedCollectionsOnly() {
+        runCatching {
+            val o = org.json.JSONObject(collectionsFile.readText())
+            val a = o.getJSONArray("list")
+            _collections.value = (0 until a.length()).map { i ->
+                val c = a.getJSONObject(i)
+                FilmCollection(c.getInt("id"), c.getString("name"), c.optString("overview").ifBlank { null },
+                    c.optString("poster").ifBlank { null }, c.optString("backdrop").ifBlank { null }, c.getJSONArray("films").strings())
+            }
+        }
+    }
+
     private suspend fun buildKids(cat: Catalogue) = withContext(Background.dispatcher) {
         fun inKidsCategory(cats: List<String?>) = cats.any { it != null && KIDS_CATEGORY.containsMatchIn(it) }
         val filmKidsCat = HashMap<String, Boolean>()
@@ -517,7 +549,15 @@ class Repository(private val context: Context) {
     private var watchersStarted = false
 
     fun start() {
-        if (!watchersStarted) { watchersStarted = true; watchKids(); watchCollections() }
+        if (!watchersStarted) {
+            watchersStarted = true
+            if (store.backgroundChecks) { watchKids(); watchCollections() }
+            else {
+                // Background checks off: show what's already been worked out, nothing more.
+                scope.launch { runCatching { loadSavedCollectionsOnly() } }
+                watchKidsLight()
+            }
+        }
         loadJob?.cancel()
         loadJob = scope.launch {
             val snap = readSnapshot()

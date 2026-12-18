@@ -311,6 +311,12 @@ fun SettingsScreen(nav: Navigator) {
             Spacer(Modifier.height(8.dp))
             FieldRow("Stream test", "Check why channels or films won't play") { nav.go(Route.StreamTest) }
             FieldRow("Diagnostics", "Device, providers and recent problems") { nav.go(Route.Diagnostics) }
+            var bg by remember { mutableStateOf(repo.store.backgroundChecks) }
+            FieldRow(
+                "Background TMDB checks",
+                if (bg) "On · checks every title for the kids profile and film collections (restart Halo to apply)"
+                else "Off · kids profile uses children's categories; collections as last saved",
+            ) { bg = !bg; repo.store.backgroundChecks = bg }
         }
 
         // Playback (this profile): autoplay and the remembered languages.
