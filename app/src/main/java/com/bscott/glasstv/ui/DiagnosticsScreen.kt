@@ -62,6 +62,9 @@ fun DiagnosticsScreen(nav: Navigator) {
             Line("Halo", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
             Line("Device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
             Line("Memory", "${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} MB used of ${rt.maxMemory() / 1_048_576} MB")
+            val smooth = produceState<Int?>(null) { while (true) { value = com.bscott.glasstv.data.Smoothness.slowPercent(); kotlinx.coroutines.delay(2_000) } }.value
+            Line("Smoothness", smooth?.let { "$it% slow frames in the last minute" + if (it <= 5) " · good" else if (it <= 15) " · a bit choppy" else " · laggy" } ?: "Move around the app to measure")
+            Line("Background work", if (com.bscott.glasstv.data.Background.paused) "Paused while you use the remote" else "Running (low priority)")
             Line("TMDB", tmdb)
         }
         Section("Library") {

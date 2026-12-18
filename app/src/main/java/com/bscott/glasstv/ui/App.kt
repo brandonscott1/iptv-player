@@ -158,6 +158,7 @@ fun GlassTvApp() {
             val (id, route) = nav.top
             key(id) {
                 holder.SaveableStateProvider(id) {
+                    androidx.compose.runtime.SideEffect { com.bscott.glasstv.data.Smoothness.screen = route::class.simpleName ?: "?" }
                     when (route) {
                         Route.Home -> HomeScreen(nav)
                         is Route.Live -> LiveScreen(nav, route)

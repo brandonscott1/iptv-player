@@ -246,7 +246,7 @@ class Repository(private val context: Context) {
             }
     }
 
-    private suspend fun buildKids(cat: Catalogue) = withContext(Dispatchers.IO) {
+    private suspend fun buildKids(cat: Catalogue) = withContext(Background.dispatcher) {
         fun inKidsCategory(cats: List<String?>) = cats.any { it != null && KIDS_CATEGORY.containsMatchIn(it) }
         val filmKidsCat = HashMap<String, Boolean>()
         cat.movies.forEach { m -> filmKidsCat[m.key] = inKidsCategory(listOf(m.category) + m.sources.map { it.category }) }
@@ -262,9 +262,12 @@ class Repository(private val context: Context) {
         loadVerdicts()
 
         fun publish() {
-            val films = cat.movies.filter { verdictOf(it.key) == 'y' }.sortedByDescending { popularityOf(it.key) }.map { it.key }
-            val series = cat.series.filter { verdictOf(it.key) == 'y' }.sortedByDescending { popularityOf(it.key) }.map { it.key }
-            _kids.value = KidsSet(films, series)
+            fun ranked(keys: List<String>) = keys.mapNotNull { k ->
+                val v = verdicts[k] ?: return@mapNotNull null
+                if (v.firstOrNull() != 'y') null else k to (v.split('|').getOrNull(2)?.toDoubleOrNull() ?: 0.0)
+            }.sortedByDescending { it.second }.map { it.first }
+            val next = KidsSet(ranked(cat.movies.map { it.key }), ranked(cat.series.map { it.key }))
+            if (next != _kids.value) _kids.value = next
         }
         publish() // what's already known shows straight away
 
@@ -315,7 +318,8 @@ class Repository(private val context: Context) {
             val work: List<suspend () -> Unit> =
                 films.map { m -> suspend { check(m.key, false, m.name, m.year, m.tmdbId, filmKidsCat[m.key] == true) } } +
                     series.map { sItem -> suspend { check(sItem.key, true, sItem.name, sItem.year, sItem.tmdbId, seriesKidsCat[sItem.key] == true) } }
-            for (chunk in work.chunked(5)) {
+            for (chunk in work.chunked(2)) {
+                Background.awaitQuiet()
                 kotlinx.coroutines.coroutineScope {
                     chunk.map { job ->
                         async {
@@ -327,16 +331,15 @@ class Repository(private val context: Context) {
                 }
                 done += chunk.size
                 sinceSave += chunk.size
-                if (sinceSave >= 250) {
+                if (sinceSave >= 1_000) {
                     sinceSave = 0
                     saveVerdicts()
                     publish()
                     safe = safeCount()
                 }
                 _kidsCheck.value = Triple(done, total, safe)
-                // ~10 requests a second at most; gentler while something is playing.
-                val playing = com.bscott.glasstv.GlassApp.playback.session.value?.status == com.bscott.glasstv.player.PlayerController.Status.PLAYING
-                kotlinx.coroutines.delay(if (backoff > 0) backoff.also { backoff = 0 } else if (playing) 1_500 else 500)
+                // A few titles a second at most, low priority, and only while the remote is still.
+                kotlinx.coroutines.delay(if (backoff > 0) backoff.also { backoff = 0 } else Background.pace())
             }
             completed = true
         } finally {
@@ -379,6 +382,25 @@ class Repository(private val context: Context) {
 
     fun collectionOf(filmKey: String): FilmCollection? = _collections.value.firstOrNull { filmKey in it.filmKeys }
 
+    /** Which collection each film is in (-1 none), remembered so a rebuild only looks up new films. */
+    private val filmCollections = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val filmCollectionsFile = File(context.filesDir, "film-collections-v1.json")
+    private var filmCollectionsLoaded = false
+
+    private fun loadFilmCollections() {
+        if (filmCollectionsLoaded) return
+        filmCollectionsLoaded = true
+        runCatching { val o = org.json.JSONObject(filmCollectionsFile.readText()); o.keys().forEach { k -> filmCollections[k] = o.getInt(k) } }
+    }
+
+    private fun saveFilmCollections() {
+        runCatching {
+            val o = org.json.JSONObject()
+            filmCollections.forEach { (k, v) -> o.put(k, v) }
+            filmCollectionsFile.writeText(o.toString())
+        }
+    }
+
     private fun watchCollections() = scope.launch {
         _catalogue.map { it.movies }.distinctUntilChanged { a, b -> a === b }.collectLatest { movies ->
             if (movies.isEmpty()) return@collectLatest
@@ -387,11 +409,12 @@ class Repository(private val context: Context) {
         }
     }
 
-    private suspend fun buildCollections(cat: Catalogue, force: Boolean = false) {
+    private suspend fun buildCollections(cat: Catalogue, force: Boolean = false): Unit = withContext(Background.dispatcher) {
         val sig = "${cat.movies.size}/${providersSig().hashCode()}"
         val saved = runCatching {
             val o = org.json.JSONObject(collectionsFile.readText())
-            if (o.optString("sig") != sig) null else {
+            // Reused for a week even if the library has changed a little since (it's rebuilt after).
+            if (o.optString("sig") != sig && System.currentTimeMillis() - o.optLong("at") > 7L * 24 * 60 * 60 * 1000) null else {
                 val a = o.getJSONArray("list")
                 (0 until a.length()).map { i ->
                     val c = a.getJSONObject(i)
@@ -402,9 +425,9 @@ class Repository(private val context: Context) {
         }.getOrNull()
         if (saved != null) {
             _collections.value = saved.first
-            if (!force && System.currentTimeMillis() - saved.second < 7L * 24 * 60 * 60 * 1000) return
+            if (!force && System.currentTimeMillis() - saved.second < 7L * 24 * 60 * 60 * 1000) return@withContext
         }
-        val client = tmdbClient() ?: return
+        val client = tmdbClient() ?: return@withContext
         // With a kids profile, the kids check looks every film up anyway (collection included):
         // use what it has found and rebuild when it finishes, instead of asking twice.
         val kidsChecking = store.profiles.value.any { it.kids } && !force
@@ -416,17 +439,28 @@ class Repository(private val context: Context) {
         val ids = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
         // Films the kids check has already looked at carry their collection; only the rest need a request.
         loadVerdicts()
-        cat.movies.forEach { m -> verdictCollection(m.key)?.takeIf { it > 0 }?.let(ids::add) }
-        for (chunk in (if (kidsChecking) emptyList() else films.filter { verdictCollection(it.first.key) == null }).chunked(6)) {
+        loadFilmCollections()
+        cat.movies.forEach { m -> (verdictCollection(m.key) ?: filmCollections[m.key])?.takeIf { it > 0 }?.let(ids::add) }
+        val toFetch = if (kidsChecking) emptyList() else films.filter { verdictCollection(it.first.key) == null && it.first.key !in filmCollections }
+        for (chunk in toFetch.chunked(2)) {
+            Background.awaitQuiet()
             kotlinx.coroutines.coroutineScope {
-                chunk.map { (_, id) -> async { runCatching { client.movieCollection(id) }.getOrNull()?.let { ids.add(it.id) } } }.forEach { it.await() }
+                chunk.map { (m, id) ->
+                    async {
+                        val c = runCatching { client.movieCollection(id) }.getOrElse { return@async }
+                        filmCollections[m.key] = c?.id ?: -1
+                        c?.let { ids.add(it.id) }
+                    }
+                }.forEach { it.await() }
             }
-            kotlinx.coroutines.delay(300)
+            kotlinx.coroutines.delay(Background.pace())
         }
+        saveFilmCollections()
         // Then every part of those collections that you have (older parts included).
         val matcher = LibraryMatcher(cat)
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<FilmCollection, Double>>()
-        for (chunk in ids.toList().chunked(6)) {
+        for (chunk in ids.toList().chunked(3)) {
+            Background.awaitQuiet()
             kotlinx.coroutines.coroutineScope {
                 chunk.map { cid ->
                     async {
