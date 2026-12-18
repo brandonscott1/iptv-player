@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayArrow
@@ -182,6 +183,9 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var trackMenu by remember { mutableStateOf<Int?>(null) } // C.TRACK_TYPE_AUDIO / C.TRACK_TYPE_TEXT
     // X-Ray: the cast panel (pauses while open, resumes if it was playing).
     var xray by remember { mutableStateOf(false) }
+    var pictureOpen by remember { mutableStateOf(false) }
+    // Every video starts on Best fit.
+    LaunchedEffect(req.progressKey) { PictureSize.mode = PictureSize.Mode.FIT }
     var xrayResume by remember { mutableStateOf(false) }
     var xraySeen by remember { mutableStateOf(false) }
 
@@ -284,8 +288,8 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     val iconsFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { requestFocusSafely(fr) }
     // Buttons keep the overlay up while you're on them.
-    LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, iconsFocused, trackMenu, onlineList, timingOpen) {
-        if (overlay && playing && !buttonsFocused && !iconsFocused && trackMenu == null && onlineList == null && !timingOpen) { delay(4_500); overlay = false }
+    LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, iconsFocused, trackMenu, onlineList, timingOpen, pictureOpen) {
+        if (overlay && playing && !buttonsFocused && !iconsFocused && trackMenu == null && onlineList == null && !timingOpen && !pictureOpen) { delay(4_500); overlay = false }
     }
     // Kids: controls take focus when shown; hidden again, the video does.
     LaunchedEffect(overlay, kidsEnded) {
@@ -533,6 +537,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.onFocusChanged { iconsFocused = it.hasFocus }) {
                             RoundIconButton(Icons.Filled.ClosedCaption, "Subtitles", iconsFr) { trackMenu = C.TRACK_TYPE_TEXT }
                             RoundIconButton(Icons.Filled.GraphicEq, "Audio") { trackMenu = C.TRACK_TYPE_AUDIO }
+                            RoundIconButton(Icons.Filled.AspectRatio, "Picture size") { pictureOpen = true }
                             if (canFindOnline) RoundIconButton(Icons.Filled.People, "Cast") {
                                 xrayResume = exo.playWhenReady
                                 exo.pause()
@@ -589,6 +594,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         )
     }
 
+    if (pictureOpen) PictureSizeDialog { pictureOpen = false; requestFocusSafely(iconsFr) }
     onlineList?.let { list ->
         OptionsDialog(
             title = "Subtitles online",

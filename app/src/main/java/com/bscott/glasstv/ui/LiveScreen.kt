@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.outlined.StarBorder
@@ -92,8 +93,10 @@ fun VideoSurface(modifier: Modifier = Modifier) {
     }
     val exo = GlassApp.playback.player
     var view by remember { mutableStateOf<PlayerView?>(null) }
+    val aspect = PictureSize.mode
     AndroidView(
         modifier = modifier,
+        update = { it.resizeMode = aspect.resizeMode },
         factory = { ctx ->
             PlayerView(ctx).apply {
                 useController = false
@@ -130,6 +133,9 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
     var bannerTick by remember { mutableIntStateOf(0) }
     var rowFocused by remember { mutableStateOf(false) }
     var optionsFor by remember { mutableStateOf<Channel?>(null) }
+    var pictureOpen by remember { mutableStateOf(false) }
+    // Every channel starts on Best fit.
+    LaunchedEffect(currentKey) { PictureSize.mode = PictureSize.Mode.FIT }
     var groupOptions by remember { mutableStateOf<String?>(null) }
     // A selected category that has since been hidden falls back to All.
     if (group != ALL && group != FAVS && cat.channelGroups.isNotEmpty() && group !in cat.channelGroups) group = ALL
@@ -288,6 +294,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
             title = "${ch.number}  ${ch.name}",
             subtitle = ch.group?.let { com.bscott.glasstv.data.ChannelMatcher.cleanLabel(it) },
             options = listOfNotNull(
+                if (ch.key == current?.key) MenuOption("Picture size: ${PictureSize.mode.label}", Icons.Filled.AspectRatio) { pictureOpen = true } else null,
                 MenuOption(if (fav) "Remove from favourites" else "Add to favourites", if (fav) Icons.Outlined.StarBorder else Icons.Filled.Star) {
                     repo.store.toggleFavourite(ch.key)
                 },
@@ -306,6 +313,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
             onDismiss = { optionsFor = null },
         )
     }
+    if (pictureOpen) PictureSizeDialog { pictureOpen = false }
     groupOptions?.let { g ->
         OptionsDialog(
             title = com.bscott.glasstv.data.ChannelMatcher.cleanLabel(g),
@@ -561,4 +569,29 @@ private fun ChannelBanner(
             }
         }
     }
+}
+
+/**
+ * Picture size for the video: Best fit (the whole picture, black bars if needed), Fill screen
+ * (zoomed, edges cropped) or Stretch. Every new video or channel starts on Best fit.
+ */
+object PictureSize {
+    enum class Mode(val label: String, val detail: String, val resizeMode: Int) {
+        FIT("Best fit", "The whole picture, with black bars if needed", AspectRatioFrameLayout.RESIZE_MODE_FIT),
+        ZOOM("Fill screen", "Zoomed to fill the screen; edges cropped", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
+        STRETCH("Stretch", "Fills the screen by stretching the picture", AspectRatioFrameLayout.RESIZE_MODE_FILL),
+    }
+    var mode by androidx.compose.runtime.mutableStateOf(Mode.FIT)
+}
+
+@Composable
+fun PictureSizeDialog(onDismiss: () -> Unit) {
+    OptionsDialog(
+        title = "Picture size",
+        subtitle = PictureSize.mode.detail,
+        options = PictureSize.Mode.values().map { m ->
+            MenuOption(if (m == PictureSize.mode) "${m.label}  ✓" else m.label, Icons.Filled.AspectRatio) { PictureSize.mode = m }
+        },
+        onDismiss = onDismiss,
+    )
 }
