@@ -119,4 +119,29 @@ object Languages {
         script(s)?.let { return it }
         return NONE
     }
+
+    private val ENGLISH_WORDS = setOf(
+        "the", "and", "of", "to", "a", "in", "is", "his", "her", "he", "she", "with", "for", "on", "when", "who",
+        "their", "they", "an", "as", "after", "from", "but", "by", "at", "into", "that", "this", "must", "has", "him",
+    )
+
+    /**
+     * Does this read as English? Mostly Latin letters, and enough common English words
+     * (so French, Spanish or German descriptions don't pass either).
+     */
+    fun looksEnglish(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        var letters = 0
+        var latin = 0
+        for (ch in text) if (ch.isLetter()) { letters++; if (ch < '\u0250') latin++ }
+        if (letters == 0 || latin < letters * 0.9) return false
+        val words = text.lowercase().split(Regex("[^a-z']+")).filter { it.isNotEmpty() }
+        if (words.size < 4) return true
+        val hits = words.count { it in ENGLISH_WORDS }
+        return hits >= 2 && hits >= words.size * 0.06
+    }
+
+    /** The first description that reads as English; otherwise TMDB's (asked for in English), otherwise any. */
+    fun englishFirst(vararg candidates: String?): String? =
+        candidates.firstOrNull { looksEnglish(it) } ?: candidates.firstOrNull { !it.isNullOrBlank() }
 }

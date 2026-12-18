@@ -348,7 +348,7 @@ private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<Watch
         return Hero(
             s.key, s.name, wide(s.key, s.backdrop) ?: s.cover, t?.logo,
             listOfNotNull(s.year ?: t?.year, (s.genre?.split(',')?.firstOrNull()?.trim() ?: t?.genres?.firstOrNull()), t?.seasons?.let { "$it season${if (it == 1) "" else "s"}" }, (s.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
-            s.plot ?: t?.overview, primary,
+            com.bscott.glasstv.data.Languages.englishFirst(s.plot, t?.overview), primary,
             onPrimary = { nav.go(Route.SeriesInfo(s.key)) }, onInfo = { nav.go(Route.SeriesInfo(s.key)) },
         )
     }
@@ -367,7 +367,7 @@ private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<Watch
             Hero(
                 m.key, m.name, wide(m.key, m.backdrop), t?.logo,
                 listOfNotNull("Film", m.year ?: t?.year, t?.genres?.firstOrNull(), t?.runtimeMins?.let { formatDuration(it * 60) }, (m.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
-                m.plot ?: t?.overview, "Play",
+                com.bscott.glasstv.data.Languages.englishFirst(m.plot, t?.overview), "Play",
                 onPrimary = { nav.go(Route.Film(m.key)) }, onInfo = { nav.go(Route.Film(m.key)) },
             )
         )

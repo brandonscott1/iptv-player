@@ -278,4 +278,14 @@ class ParsersTest {
         assertEquals(setOf(28, 12, 878), com.bscott.glasstv.data.providerGenreIds(false, "Action / Adventure / Science Fiction"))
         assertEquals(emptySet<Int>(), com.bscott.glasstv.data.providerGenreIds(false, null))
     }
+
+    @Test
+    fun englishDescriptions() {
+        val l = com.bscott.glasstv.data.Languages
+        assertEquals(true, l.looksEnglish("A miserly old man is visited by the ghost of his former business partner and the spirits of Christmas."))
+        assertEquals(false, l.looksEnglish("مردی خسیس و سالخورده، پس از دیدار با روح شریک تجاری سابقش"))
+        assertEquals(false, l.looksEnglish("Un vieil homme avare reçoit la visite du fantôme de son ancien associé et des esprits de Noël."))
+        assertEquals(false, l.looksEnglish("Ein geiziger alter Mann wird vom Geist seines ehemaligen Geschäftspartners besucht."))
+        assertEquals("English one", l.englishFirst("مردی خسیس و سالخورده", "English one"))
+    }
 }

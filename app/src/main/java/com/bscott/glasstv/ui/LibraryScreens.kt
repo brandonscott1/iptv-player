@@ -426,7 +426,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                         }
                         Spacer(Modifier.height(6.dp))
                         T(
-                            detail?.plot ?: tmdb?.overview ?: item.plot ?: if (detail == null) "Loading details…" else "",
+                            com.bscott.glasstv.data.Languages.englishFirst(detail?.plot, tmdb?.overview, item.plot) ?: if (detail == null) "Loading details…" else "",
                             size = 14.sp, maxLines = 3, modifier = Modifier.widthIn(max = 540.dp), shadow = ArtShadow,
                         )
                         Spacer(Modifier.height(16.dp))
@@ -588,7 +588,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                 item.rating?.let { OutlineBadge("★ $it") }
             }
             Spacer(Modifier.height(8.dp))
-            T(detail?.plot ?: item.plot ?: tmdb?.overview ?: "", size = 14.sp, maxLines = 2, modifier = Modifier.widthIn(max = 540.dp), shadow = ArtShadow)
+            T(com.bscott.glasstv.data.Languages.englishFirst(detail?.plot, item.plot, tmdb?.overview) ?: "", size = 14.sp, maxLines = 2, modifier = Modifier.widthIn(max = 540.dp), shadow = ArtShadow)
             Spacer(Modifier.height(16.dp))
 
             when {
