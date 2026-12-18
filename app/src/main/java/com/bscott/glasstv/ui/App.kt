@@ -197,19 +197,23 @@ fun GlassTvApp() {
                 // Exactly once per profile choice, and only straight after it: never when moving
                 // between screens, whatever recomposes.
                 val req = SplashGate.requestedAt
-                if (req == 0L || req == SplashGate.shownFor || System.currentTimeMillis() - req > 3_000) return@LaunchedEffect
+                if (req == 0L || req == SplashGate.shownFor || System.currentTimeMillis() - req > 3_000) { splash = false; return@LaunchedEffect }
                 SplashGate.shownFor = req
-                splash = true
-                delay(1_100)
-                var waited = 0
-                // Until the library is in (at most ~4s more), or straight away if a button is pressed.
-                while (waited < 4_000 && com.bscott.glasstv.data.Background.lastInputAt < req + 1_100 &&
-                    repo.catalogue.value.let { it.channels.isEmpty() && it.movies.isEmpty() && it.series.isEmpty() && it.errors.isEmpty() }
-                ) {
-                    delay(100); waited += 100
+                try {
+                    splash = true
+                    delay(1_100)
+                    var waited = 0
+                    // Until the library is in (at most ~4s more), or straight away if a button is pressed.
+                    while (waited < 4_000 && com.bscott.glasstv.data.Background.lastInputAt < req + 1_100 &&
+                        repo.catalogue.value.let { it.channels.isEmpty() && it.movies.isEmpty() && it.series.isEmpty() && it.errors.isEmpty() }
+                    ) {
+                        delay(100); waited += 100
+                    }
+                } finally {
+                    splash = false // always cleared, even if interrupted
                 }
-                splash = false
             }
+            LaunchedEffect(splash) { if (splash) { delay(6_000); splash = false } }
             AnimatedVisibility(visible = splash, enter = fadeIn(initialAlpha = 1f), exit = fadeOut(androidx.compose.animation.core.tween(450))) { HaloSplash() }
         }
     }
