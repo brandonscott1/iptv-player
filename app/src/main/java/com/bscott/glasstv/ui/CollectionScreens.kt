@@ -109,7 +109,7 @@ fun CollectionScreen(nav: Navigator, id: Int) {
                 Brush.verticalGradient(listOf(Color(0x33000000), Color(0x990B0D12), G.Bg))
             )
         )
-        Column(Modifier.fillMaxSize().padding(top = 150.dp)) {
+        Column(Modifier.fillMaxSize().padding(top = 110.dp)) {
             Column(Modifier.padding(horizontal = G.SafeH)) {
                 T(c.name, size = 30.sp, weight = FontWeight.Bold, shadow = ArtShadow)
                 Spacer(Modifier.height(6.dp))
@@ -119,7 +119,7 @@ fun CollectionScreen(nav: Navigator, id: Int) {
                     T(it, size = 13.sp, color = G.Text, maxLines = 3, modifier = Modifier.width(720.dp), shadow = ArtShadow)
                 }
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(14.dp))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(horizontal = G.SafeH, vertical = 12.dp),
@@ -127,11 +127,11 @@ fun CollectionScreen(nav: Navigator, id: Int) {
                 itemsIndexed(c.filmKeys, key = { _, k -> k }) { i, k ->
                     val m = cat.movieByKey[k] ?: return@itemsIndexed
                     val p = progress["m:$k"]
-                    Column(Modifier.width(150.dp)) {
+                    Column(Modifier.width(132.dp)) {
                         FocusCard(
                             onClick = { nav.go(Route.Film(k)) }, style = FocusStyle.Lift, corner = 10.dp, tint = G.Chip,
                             focusRequester = if (i == 0) fr else null,
-                            modifier = Modifier.fillMaxWidth().height(225.dp),
+                            modifier = Modifier.fillMaxWidth().height(198.dp),
                         ) {
                             Box(Modifier.fillMaxSize()) {
                                 AsyncImage(model = tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), contentDescription = m.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
