@@ -517,7 +517,7 @@ class ScreenshotTest {
     }
 
     @Test fun s27_genres() = shot("27-genres") {
-        Column(Modifier.fillMaxSize().background(com.bscott.glasstv.ui.G.Bg)) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(com.bscott.glasstv.ui.G.Bg)) {
             com.bscott.glasstv.ui.GenresGrid(false, androidx.compose.foundation.lazy.grid.rememberLazyGridState(), nav(Route.Films))
         }
     }
