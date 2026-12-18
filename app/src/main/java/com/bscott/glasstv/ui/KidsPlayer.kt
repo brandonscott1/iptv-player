@@ -213,3 +213,15 @@ private fun clock(ms: Long): String {
     val sec = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
+
+/** Friendly status bubble (loading / won't play) that keeps clear of the big buttons. */
+@Composable
+fun KidsStatus(title: String, hint: String?, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(28.dp)).background(Color(0xF2FFFFFF)).padding(horizontal = 30.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        KidsText(title, 26.sp)
+        if (hint != null) KidsText(hint, 17.sp, weight = FontWeight.Medium, color = KidsNavy.copy(alpha = 0.7f))
+    }
+}

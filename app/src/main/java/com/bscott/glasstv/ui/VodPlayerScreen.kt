@@ -379,7 +379,11 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     ) {
         VideoSurface(Modifier.fillMaxSize())
 
-        when (session?.status) {
+        if (kids) when (session?.status) {
+            PlayerController.Status.LOADING -> KidsStatus("Getting it ready…", null, Modifier.align(Alignment.TopCenter).padding(top = 150.dp))
+            PlayerController.Status.FAILED -> KidsStatus("Oops! This one won't play", "Press the big yellow button to try again", Modifier.align(Alignment.TopCenter).padding(top = 150.dp))
+            else -> Unit
+        } else when (session?.status) {
             PlayerController.Status.LOADING -> Box(Modifier.align(Alignment.Center).glass(corner = 18.dp, tint = G.GlassStrong).padding(horizontal = 18.dp, vertical = 10.dp)) {
                 T("Loading…", size = 13.sp, color = G.TextDim)
             }
