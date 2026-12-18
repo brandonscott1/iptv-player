@@ -52,6 +52,9 @@ sealed interface Route {
     data object Languages : Route
     data object StreamTest : Route
     data object Diagnostics : Route
+    data object KidsHome : Route
+    data class KidsSeries(val key: String) : Route
+    data class Collection(val id: Int) : Route
     data class ProfileEdit(val id: String?) : Route
 }
 
@@ -108,6 +111,12 @@ class Navigator(initial: List<Route>) {
         stack.addAll(startRoutes(profile).map { nextId++ to it })
     }
 
+    /** Leaves a kids profile for the profile picker. */
+    fun toProfiles() {
+        stack.clear()
+        stack.add(nextId++ to Route.Profiles)
+    }
+
     /** Pops the top screen and returns its id so its saved state can be dropped. */
     fun back(): Int? {
         if (stack.size <= 1) return null
@@ -116,11 +125,14 @@ class Navigator(initial: List<Route>) {
 }
 
 fun startRoutes(profile: Profile): List<Route> =
-    if (profile.startScreen == Profile.START_LIVE) listOf(Route.Home, Route.Live(null, showList = false)) else listOf(Route.Home)
+    if (profile.kids) listOf(Route.KidsHome)
+    else if (profile.startScreen == Profile.START_LIVE) listOf(Route.Home, Route.Live(null, showList = false)) else listOf(Route.Home)
 
 /** Where to go once providers exist: the profile picker, or straight in. */
 fun entryRoutes(store: Store): List<Route> =
-    if (store.needsPicker) listOf(Route.Profiles) else startRoutes(store.active.value)
+    // A kids profile stays in kids mode across restarts (leaving needs its PIN).
+    if (store.active.value.kids) startRoutes(store.active.value)
+    else if (store.needsPicker) listOf(Route.Profiles) else startRoutes(store.active.value)
 
 @Composable
 fun GlassTvApp() {
@@ -162,6 +174,9 @@ fun GlassTvApp() {
                         Route.Languages -> LanguagesScreen(nav)
                         Route.StreamTest -> StreamTestScreen(nav)
                         Route.Diagnostics -> DiagnosticsScreen(nav)
+                        Route.KidsHome -> KidsHomeScreen(nav)
+                        is Route.KidsSeries -> KidsSeriesScreen(nav, route.key)
+                        is Route.Collection -> CollectionScreen(nav, route.id)
                         is Route.ProfileEdit -> ProfileEditScreen(nav, route.id)
                     }
                 }

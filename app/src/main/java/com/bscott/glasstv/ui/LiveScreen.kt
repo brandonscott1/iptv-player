@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -121,6 +122,10 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
 
     var mode by rememberSaveable { mutableStateOf(if (route.showList) LiveMode.LIST else LiveMode.BANNER) }
     var group by rememberSaveable { mutableStateOf(ALL) }
+    // Until a category is picked in the list, Up/Down stay within the channel's own category.
+    var groupChosen by rememberSaveable { mutableStateOf(false) }
+    var lastZapAt by remember { mutableLongStateOf(0L) }
+    var previousKey by rememberSaveable { mutableStateOf<String?>(null) }
     var currentKey by rememberSaveable { mutableStateOf(route.channelKey ?: repo.store.lastChannelKey) }
     var bannerTick by remember { mutableIntStateOf(0) }
     var rowFocused by remember { mutableStateOf(false) }
@@ -140,6 +145,8 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
 
     LaunchedEffect(current?.key) {
         current?.let { repo.requestShortEpg(it) }
+        // While flicking through channels, only start the one you stop on.
+        if (System.currentTimeMillis() - lastZapAt < 1_000) delay(450)
         current?.let {
             playback.playLive(it.key, it.name, it.sources)
             repo.store.lastChannelKey = it.key
@@ -153,10 +160,13 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
     }
 
     fun zap(delta: Int) {
-        val list = filtered.ifEmpty { cat.channels }
+        val list = (if (!groupChosen && group == ALL) current?.group?.let { cat.channelsByGroup[it] } else null)
+            ?.takeIf { it.size > 1 } ?: filtered.ifEmpty { cat.channels }
         if (list.isEmpty()) return
         val idx = list.indexOfFirst { it.key == current?.key }.coerceAtLeast(0)
         val next = list[(idx + delta + list.size) % list.size]
+        previousKey = current?.key
+        lastZapAt = System.currentTimeMillis()
         currentKey = next.key
         mode = LiveMode.BANNER
         bannerTick++
@@ -190,6 +200,12 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
                     else -> when (e.key) {
                         Key.DirectionUp, Key.ChannelUp -> { zap(+1); true }
                         Key.DirectionDown, Key.ChannelDown -> { zap(-1); true }
+                        Key.LastChannel -> {
+                            previousKey?.takeIf { it in cat.channelByKey }?.let { prev ->
+                                previousKey = current?.key; currentKey = prev; mode = LiveMode.BANNER; bannerTick++
+                            }
+                            true
+                        }
                         Key.DirectionLeft -> if (mode == LiveMode.NONE) { mode = LiveMode.LIST; true } else false
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                             if (mode == LiveMode.NONE) {
@@ -229,7 +245,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
                 channels = filtered,
                 groups = listOf(ALL, FAVS) + cat.channelGroups.filter { it != ALL && it != FAVS },
                 group = group,
-                onGroup = { group = it },
+                onGroup = { group = it; groupChosen = true },
                 currentKey = current?.key,
                 favourites = favourites,
                 now = now,

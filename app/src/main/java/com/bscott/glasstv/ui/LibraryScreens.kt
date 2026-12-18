@@ -83,6 +83,7 @@ data class PosterEntry(
 
 const val DISCOVER = "Discover"
 const val MY_LIST = "My List"
+const val COLLECTIONS = "Collections"
 
 /** Grid entries plus a per-category index, built off the main thread. */
 class PosterData(val all: List<PosterEntry>, val byCategory: Map<String?, List<PosterEntry>>) {
@@ -102,6 +103,7 @@ fun PosterGridScreen(
     kind: String,
     onOpenKey: (String) -> Unit,
     myListKeys: List<String> = emptyList(),
+    collections: List<com.bscott.glasstv.data.FilmCollection> = emptyList(),
     onOpen: (PosterEntry) -> Unit,
 ) {
     var hideAsk by remember { mutableStateOf<String?>(null) }
@@ -110,23 +112,25 @@ fun PosterGridScreen(
     // A remembered category may since have been hidden or removed by the provider.
     if (category == DISCOVER && rows.isEmpty() && !loading) category = "All"
     if (category == MY_LIST && myListKeys.isEmpty()) category = "All"
-    if (category != "All" && category != DISCOVER && category != MY_LIST && categories.isNotEmpty() && category !in categories) category = "All"
+    if (category == COLLECTIONS && collections.isEmpty() && !loading) category = "All"
+    if (category != "All" && category != DISCOVER && category != MY_LIST && category != COLLECTIONS && categories.isNotEmpty() && category !in categories) category = "All"
     val shown = remember(entries, category) {
         when (category) {
             "All" -> entries
-            DISCOVER -> emptyList()
+            DISCOVER, COLLECTIONS -> emptyList()
             MY_LIST -> { val byKey = entries.associateBy { it.key }; myListKeys.mapNotNull { byKey[it] } }
             else -> byCategory[category].orEmpty()
         }
     }
     val gridState = rememberLazyGridState()
     val discoverState = rememberLazyListState()
+    val collectionsState = rememberLazyGridState()
     val restoreFr = remember { FocusRequester() }
     val chipFr = remember { FocusRequester() }
     var chipsFocused by remember { mutableStateOf(false) }
     // Back from anywhere down the grid/rows: back to the top and onto the category chips.
     BackToTop(enabled = !chipsFocused) {
-        if (category == DISCOVER) discoverState.scrollToItem(0) else gridState.scrollToItem(0)
+        if (category == DISCOVER) discoverState.scrollToItem(0) else if (category == COLLECTIONS) collectionsState.scrollToItem(0) else gridState.scrollToItem(0)
         lastIndex = 0
         withFrameNanos { }
         requestFocusSafely(chipFr)
@@ -144,14 +148,19 @@ fun PosterGridScreen(
         TabBar(tab, nav, Modifier.padding(horizontal = G.SafeH))
         Spacer(Modifier.height(4.dp))
         val chips = (if (rows.isNotEmpty()) listOf(DISCOVER) else emptyList()) + (if (myListKeys.isNotEmpty()) listOf(MY_LIST) else emptyList()) +
-            "All" + categories.filter { it != "All" && it != DISCOVER && it != MY_LIST }
+            (if (collections.isNotEmpty()) listOf(COLLECTIONS) else emptyList()) +
+            "All" + categories.filter { it != "All" && it != DISCOVER && it != MY_LIST && it != COLLECTIONS }
         CategoryChips(
             chips, category,
-            onLongPress = { if (it != "All" && it != DISCOVER && it != MY_LIST) hideAsk = it },
+            onLongPress = { if (it != "All" && it != DISCOVER && it != MY_LIST && it != COLLECTIONS) hideAsk = it },
             selectedFocus = chipFr, onFocusedChange = { chipsFocused = it },
         ) { category = it; lastIndex = 0 }
         if (category == DISCOVER) {
             DiscoverRows(rows, discoverState) { onOpenKey(it) }
+            return@Column
+        }
+        if (category == COLLECTIONS) {
+            CollectionsGrid(collections, collectionsState, null, nav)
             return@Column
         }
         if (shown.isEmpty()) {
@@ -258,7 +267,8 @@ fun FilmsScreen(nav: Navigator) {
     }
     val rows by GlassApp.repo.tmdbRows.collectAsState()
     PosterGridScreen("Films", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.movieCategories, rows.films, cat.loading || data == null, nav, Tab.Films, Hidden.FILMS, { nav.go(Route.Film(it)) },
-        GlassApp.repo.store.myList.collectAsState().value.filter { it.startsWith("f:") }.map { it.removePrefix("f:") }) { nav.go(Route.Film(it.key)) }
+        GlassApp.repo.store.myList.collectAsState().value.filter { it.startsWith("f:") }.map { it.removePrefix("f:") },
+        rememberVisibleCollections(cat)) { nav.go(Route.Film(it.key)) }
 }
 
 @Composable
@@ -339,6 +349,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     val posterImg = tmdb?.poster ?: repo.knownArt(item.key)?.poster ?: item.poster
     val runtimeSecs = detail?.durationSecs ?: tmdb?.runtimeMins?.times(60)
     val shownCat by repo.visible.collectAsState()
+    val collection = rememberVisibleCollections(shownCat).firstOrNull { item.key in it.filmKeys }
     val similar by produceState(emptyList<VodItem>(), shownCat.movies, item.key) {
         value = withContext(Dispatchers.Default) {
             // Same category first (pre-indexed), topped up from the rest; capped at 16.
@@ -417,6 +428,16 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                                 Spacer(Modifier.width(8.dp))
                                 T(formatMsLeft(progress.positionMs, progress.durationMs), size = 12.sp, color = G.TextDim)
                             }
+                        }
+                    }
+                }
+            }
+            collection?.let { col ->
+                shelf("collection", col.name) {
+                    itemsIndexed(col.filmKeys, key = { _, k -> "c$k" }) { i, k ->
+                        val m = shownCat.movieByKey[k] ?: return@itemsIndexed
+                        PosterTile(tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), "${i + 1}. ${m.name}", if (k == item.key) "You're here" else m.year) {
+                            if (k != item.key) nav.go(Route.Film(k))
                         }
                     }
                 }

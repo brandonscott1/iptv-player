@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -37,6 +38,8 @@ enum class Tab(val label: String, val route: Route) {
  */
 @Composable
 fun TabBar(current: Tab?, nav: Navigator, modifier: Modifier = Modifier, focusRequester: FocusRequester? = null) {
+    // Kids profiles never see the grown-up navigation (Settings, Search, the full library).
+    if (com.bscott.glasstv.GlassApp.repo.store.active.collectAsState().value.kids) return
     Box(modifier.fillMaxWidth().height(40.dp)) {
         HaloWordmark(height = 18.dp, modifier = Modifier.align(Alignment.CenterStart), color = Color(0xF2FFFFFF))
         Row(

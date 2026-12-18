@@ -10,6 +10,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
@@ -99,8 +102,18 @@ class Repository(private val context: Context) {
     /** Everything from every provider (Settings and detail pages use this). */
     val catalogue: StateFlow<Catalogue> = _catalogue
 
-    /** What the active profile sees: the catalogue minus its hidden channels and categories. */
-    val visible: StateFlow<Catalogue> = combine(_catalogue, store.hidden) { c, h -> applyHidden(c, h).warm() }
+    /** Kid-safe films/series (best first); null until worked out for a kids profile. */
+    private val _kids = MutableStateFlow<KidsSet?>(null)
+    val kids: StateFlow<KidsSet?> = _kids
+
+    /**
+     * What the active profile sees: the catalogue minus its hidden channels and categories,
+     * and on a kids profile only kid-safe titles and children's channels.
+     */
+    val visible: StateFlow<Catalogue> = combine(_catalogue, store.hidden, store.active, _kids) { c, h, p, k ->
+        val shown = applyHidden(c, h)
+        (if (p.kids) applyKids(shown, k) else shown).warm()
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, Catalogue())
 
@@ -155,6 +168,190 @@ class Repository(private val context: Context) {
         return result
     }
 
+    private var kidsMemo: Triple<Catalogue, KidsSet?, Catalogue>? = null
+
+    private fun applyKids(c: Catalogue, k: KidsSet?): Catalogue {
+        kidsMemo?.let { (inC, inK, out) ->
+            if (inK === k && inC.channels === c.channels && inC.movies === c.movies && inC.series === c.series) {
+                return out.copy(loading = c.loading, status = c.status, errors = c.errors, epgLoading = c.epgLoading, epg = c.epg)
+            }
+        }
+        val channels = c.channels.filter { isKidsChannel(it) }
+        val groups = channels.mapNotNullTo(LinkedHashSet()) { it.group }
+        val movies = k?.films?.mapNotNull { c.movieByKey[it] }.orEmpty()
+        val series = k?.series?.mapNotNull { c.seriesByKey[it] }.orEmpty()
+        val out = c.copy(
+            channels = channels,
+            channelGroups = c.channelGroups.filter { it in groups },
+            movies = movies,
+            movieCategories = movies.mapNotNullTo(LinkedHashSet()) { it.category }.toList(),
+            series = series,
+            seriesCategories = series.mapNotNullTo(LinkedHashSet()) { it.category }.toList(),
+        )
+        kidsMemo = Triple(c, k, out)
+        return out
+    }
+
+    // ---------------------------------------------------------------- kids library
+
+    private val kidsFile = File(context.filesDir, "kids-v1.json")
+
+    /** Works out the kid-safe library while a kids profile is in use (and when the library changes). */
+    private fun watchKids() = scope.launch {
+        kotlinx.coroutines.flow.combine(
+            _catalogue.map { it.movies to it.series }.distinctUntilChanged { a, b -> a.first === b.first && a.second === b.second },
+            store.active.map { it.kids }.distinctUntilChanged(),
+        ) { lists, kids -> lists to kids }
+            .collectLatest { (lists, kids) ->
+                if (!kids || (lists.first.isEmpty() && lists.second.isEmpty())) return@collectLatest
+                kotlinx.coroutines.delay(800)
+                runCatching { buildKids(_catalogue.value) }.onFailure { Diag.log("Kids", "Couldn't build the kids library: ${it.message}") }
+            }
+    }
+
+    private suspend fun buildKids(cat: Catalogue) {
+        val sig = "${cat.movies.size}/${cat.series.size}/${providersSig().hashCode()}"
+        val saved = runCatching {
+            val o = org.json.JSONObject(kidsFile.readText())
+            if (o.optString("sig") != sig) null
+            else KidsSet(o.getJSONArray("films").strings(), o.getJSONArray("series").strings()) to o.optLong("at")
+        }.getOrNull()
+        if (saved != null) {
+            _kids.value = saved.first
+            if (System.currentTimeMillis() - saved.second < 7L * 24 * 60 * 60 * 1000) return
+        }
+        val client = tmdbClient()
+        fun inKidsCategory(cats: List<String?>) = cats.any { it != null && KIDS_CATEGORY.containsMatchIn(it) }
+        if (client == null) {
+            // No TMDB: children's categories only.
+            _kids.value = KidsSet(
+                cat.movies.filter { m -> inKidsCategory(listOf(m.category) + m.sources.map { it.category }) }.map { it.key },
+                cat.series.filter { s -> inKidsCategory(listOf(s.category) + s.versions.map { it.category }) }.map { it.key },
+            )
+            return
+        }
+        val matcher = LibraryMatcher(cat)
+        val films = LinkedHashSet<String>()
+        val series = LinkedHashSet<String>()
+        // 1. TMDB's popular U/PG family & animation films, and children's TV, that you have.
+        client.discover(false, mapOf("certification_country" to "GB", "certification.lte" to "PG", "with_genres" to "16|10751", "sort_by" to "popularity.desc", "vote_count.gte" to "30"), 12)
+            .forEach { t -> matcher.movie(t)?.let { films.add(it.key) } }
+        client.discover(true, mapOf("with_genres" to "10762", "sort_by" to "popularity.desc"), 10)
+            .forEach { t -> matcher.series(t)?.let { series.add(it.key) } }
+        _kids.value = KidsSet(films.toList(), series.toList())
+        // 2. Everything else in children's/family categories, checked against its UK rating.
+        val filmCands = cat.movies.filter { m -> m.key !in films && inKidsCategory(listOf(m.category) + m.sources.map { it.category }) }.take(1500)
+        val seriesCands = cat.series.filter { s -> s.key !in series && inKidsCategory(listOf(s.category) + s.versions.map { it.category }) }.take(800)
+        var checked = 0
+        for (chunk in filmCands.chunked(4)) {
+            kotlinx.coroutines.coroutineScope {
+                chunk.map { m ->
+                    async {
+                        val id = m.tmdbId ?: _tmdb.value[m.key]?.id ?: runCatching { tmdbForMovie(m) }.getOrNull()?.id ?: return@async null
+                        if (runCatching { client.movieKidsSafe(id) }.getOrDefault(false)) m.key else null
+                    }
+                }.forEach { d -> d.await()?.let { synchronized(films) { films.add(it) } } }
+            }
+            checked += chunk.size
+            if (checked % 100 < 4) _kids.value = KidsSet(films.toList(), series.toList())
+        }
+        for (chunk in seriesCands.chunked(4)) {
+            kotlinx.coroutines.coroutineScope {
+                chunk.map { s ->
+                    async {
+                        val id = s.tmdbId ?: _tmdb.value[s.key]?.id ?: runCatching { tmdbForSeries(s) }.getOrNull()?.id ?: return@async null
+                        if (runCatching { client.tvKidsSafe(id) }.getOrDefault(false)) s.key else null
+                    }
+                }.forEach { d -> d.await()?.let { synchronized(series) { series.add(it) } } }
+            }
+        }
+        val result = KidsSet(films.toList(), series.toList())
+        _kids.value = result
+        runCatching {
+            kidsFile.writeText(org.json.JSONObject().apply {
+                put("sig", sig); put("at", System.currentTimeMillis())
+                put("films", org.json.JSONArray(result.films)); put("series", org.json.JSONArray(result.series))
+            }.toString())
+        }
+    }
+
+    // ---------------------------------------------------------------- film collections
+
+    private val _collections = MutableStateFlow<List<FilmCollection>>(emptyList())
+    /** Film series you have at least two parts of, most popular first. */
+    val collections: StateFlow<List<FilmCollection>> = _collections
+    private val collectionsFile = File(context.filesDir, "collections-v1.json")
+
+    fun collectionOf(filmKey: String): FilmCollection? = _collections.value.firstOrNull { filmKey in it.filmKeys }
+
+    private fun watchCollections() = scope.launch {
+        _catalogue.map { it.movies }.distinctUntilChanged { a, b -> a === b }.collectLatest { movies ->
+            if (movies.isEmpty()) return@collectLatest
+            kotlinx.coroutines.delay(6_000) // let the library and its artwork settle first
+            runCatching { buildCollections(_catalogue.value) }.onFailure { Diag.log("Collections", it.message ?: "failed") }
+        }
+    }
+
+    private suspend fun buildCollections(cat: Catalogue) {
+        val sig = "${cat.movies.size}/${providersSig().hashCode()}"
+        val saved = runCatching {
+            val o = org.json.JSONObject(collectionsFile.readText())
+            if (o.optString("sig") != sig) null else {
+                val a = o.getJSONArray("list")
+                (0 until a.length()).map { i ->
+                    val c = a.getJSONObject(i)
+                    FilmCollection(c.getInt("id"), c.getString("name"), c.optString("overview").ifBlank { null },
+                        c.optString("poster").ifBlank { null }, c.optString("backdrop").ifBlank { null }, c.getJSONArray("films").strings())
+                } to o.optLong("at")
+            }
+        }.getOrNull()
+        if (saved != null) {
+            _collections.value = saved.first
+            if (System.currentTimeMillis() - saved.second < 7L * 24 * 60 * 60 * 1000) return
+        }
+        val client = tmdbClient() ?: return
+        // Which collections do your (newest 2,000 identified) films belong to?
+        val films = cat.movies.asSequence()
+            .mapNotNull { m -> (m.tmdbId ?: _tmdb.value[m.key]?.id)?.let { m to it } }
+            .sortedByDescending { it.first.year?.toIntOrNull() ?: 0 }
+            .take(2_000).toList()
+        val ids = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        for (chunk in films.chunked(6)) {
+            kotlinx.coroutines.coroutineScope {
+                chunk.map { (_, id) -> async { runCatching { client.movieCollection(id) }.getOrNull()?.let { ids.add(it.id) } } }.forEach { it.await() }
+            }
+        }
+        // Then every part of those collections that you have (older parts included).
+        val matcher = LibraryMatcher(cat)
+        val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<FilmCollection, Double>>()
+        for (chunk in ids.toList().chunked(6)) {
+            kotlinx.coroutines.coroutineScope {
+                chunk.map { cid ->
+                    async {
+                        val info = runCatching { client.collection(cid) }.getOrNull() ?: return@async
+                        val keys = info.parts.mapNotNull { matcher.movie(it)?.key }.distinct()
+                        if (keys.size >= 2) found.add(FilmCollection(info.id, info.name, info.overview, info.poster, info.backdrop, keys) to info.popularity)
+                    }
+                }.forEach { it.await() }
+            }
+        }
+        val list = found.sortedByDescending { it.second }.map { it.first }
+        _collections.value = list
+        runCatching {
+            collectionsFile.writeText(org.json.JSONObject().apply {
+                put("sig", sig); put("at", System.currentTimeMillis())
+                put("list", org.json.JSONArray().apply {
+                    list.forEach { c ->
+                        put(org.json.JSONObject().apply {
+                            put("id", c.id); put("name", c.name); put("overview", c.overview ?: ""); put("poster", c.poster ?: "")
+                            put("backdrop", c.backdrop ?: ""); put("films", org.json.JSONArray(c.filmKeys))
+                        })
+                    }
+                })
+            }.toString())
+        }
+    }
+
     private var loadJob: Job? = null
     private val m3uEpgUrls = HashMap<String, String>()
 
@@ -171,7 +368,10 @@ class Repository(private val context: Context) {
      * App start: show the saved library straight away (like other IPTV apps), then
      * refresh in the background only if it's getting old or the providers changed.
      */
+    private var watchersStarted = false
+
     fun start() {
+        if (!watchersStarted) { watchersStarted = true; watchKids(); watchCollections() }
         loadJob?.cancel()
         loadJob = scope.launch {
             val snap = readSnapshot()
@@ -937,6 +1137,9 @@ class Repository(private val context: Context) {
         _catalogue.value = c
     }
 
+    fun setKidsForPreview(k: KidsSet?) { _kids.value = k }
+    fun setCollectionsForPreview(list: List<FilmCollection>) { _collections.value = list }
+
     companion object {
         private const val TAG = "Repository"
         /** Saved library older than this is refreshed quietly in the background. */
@@ -972,3 +1175,27 @@ private val LIVE_WORD = Regex("(?i)^\\s*live:?\\s*|\\s*\\(live\\)|\\blive\\b")
 
 internal fun isSportChannel(ch: Channel): Boolean =
     SPORT_NAMES.containsMatchIn(ch.name) || (ch.group?.let { SPORT_NAMES.containsMatchIn(it) } == true)
+
+/** Kid-safe library for kids profiles: keys of films and series, best first. */
+data class KidsSet(val films: List<String>, val series: List<String>)
+
+/** A film series ("The Dark Knight Collection") with the parts you have, in release order. */
+data class FilmCollection(
+    val id: Int,
+    val name: String,
+    val overview: String?,
+    val poster: String?,
+    val backdrop: String?,
+    val filmKeys: List<String>,
+)
+
+private fun org.json.JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+
+private val KIDS_CATEGORY = Regex("(?i)\\bkids?\\b|kidz|child|family|famil|animat|cartoon|disney|pixar|dreamworks|junior|\\bjr\\b|nick|cbeebies|enfant|infantil")
+private val KIDS_CHANNEL = Regex("(?i)\\bkids?\\b|kidz|children|cbeebies|cbbc|nick ?jr|nickelodeon|nicktoons|cartoon|boomerang|cartoonito|disney ?(junior|jr|channel|xd)|baby ?tv|babyfirst|tiny ?pop|\\bpop\\b(?!\\s*(music|hits|rock|up))|\\bkix\\b|jim ?jam|duck ?tv|da ?vinci|junior|toons")
+private val ADULT = Regex("(?i)adult|xxx|18\\+|porn|after ?dark|playboy|hustler|red ?hot|babes")
+
+internal fun isKidsChannel(ch: Channel): Boolean {
+    val text = ch.name + " " + (ch.group ?: "")
+    return KIDS_CHANNEL.containsMatchIn(text) && !ADULT.containsMatchIn(text)
+}

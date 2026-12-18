@@ -141,6 +141,80 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
         return PersonCredits(p.optString("name"), p.str("profile_path")?.let { IMG + "w185" + it }, items)
     }
 
+    // ---------------------------------------------------------------- collections
+
+    /** The collection ("The Dark Knight Collection") a film belongs to, if any. */
+    fun movieCollection(id: Int): CollectionRef? {
+        val o = get("/movie/$id", maxAgeMs = MONTH).optJSONObject("belongs_to_collection") ?: return null
+        val cid = o.optInt("id").takeIf { it > 0 } ?: return null
+        return CollectionRef(cid, o.optString("name"), o.str("poster_path")?.let { IMG + "w342" + it }, o.str("backdrop_path")?.let { IMG + "w780" + it })
+    }
+
+    /** A collection's films in release order. */
+    fun collection(id: Int): CollectionInfo? {
+        val o = get("/collection/$id", maxAgeMs = MONTH)
+        val parts = o.optJSONArray("parts") ?: return null
+        val items = ArrayList<Pair<TmdbListItem, Double>>()
+        for (i in 0 until parts.length()) {
+            val p = parts.optJSONObject(i) ?: continue
+            listItem(p, false)?.let { items.add(it to p.optDouble("popularity", 0.0)) }
+        }
+        return CollectionInfo(
+            id = id,
+            name = o.optString("name").removeSuffix(" - Collection"),
+            overview = o.str("overview"),
+            poster = o.str("poster_path")?.let { IMG + "w342" + it },
+            backdrop = o.str("backdrop_path")?.let { IMG + "w1280" + it },
+            parts = items.map { it.first }.sortedBy { it.year ?: "9999" },
+            popularity = items.sumOf { it.second },
+        )
+    }
+
+    // ---------------------------------------------------------------- kids
+
+    /** TMDB "discover" results ([pages] × 20). */
+    fun discover(tv: Boolean, params: Map<String, String>, pages: Int): List<TmdbListItem> {
+        val out = ArrayList<TmdbListItem>()
+        for (page in 1..pages) {
+            val res = runCatching { get(if (tv) "/discover/tv" else "/discover/movie", params + ("page" to page.toString()), WEEK) }
+                .getOrNull()?.optJSONArray("results") ?: break
+            for (i in 0 until res.length()) res.optJSONObject(i)?.let { o -> listItem(o, tv)?.let(out::add) }
+            if (res.length() < 20) break
+        }
+        return out
+    }
+
+    /** UK rating U/PG (or US G/PG when there's no UK one). */
+    fun movieKidsSafe(id: Int): Boolean {
+        val res = get("/movie/$id/release_dates", maxAgeMs = MONTH).optJSONArray("results") ?: return false
+        fun cert(country: String): String? {
+            for (i in 0 until res.length()) {
+                val o = res.optJSONObject(i) ?: continue
+                if (o.optString("iso_3166_1") != country) continue
+                val d = o.optJSONArray("release_dates") ?: continue
+                for (j in 0 until d.length()) d.optJSONObject(j)?.optString("certification")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            }
+            return null
+        }
+        val gb = cert("GB")
+        if (gb != null) return gb in KIDS_GB
+        return cert("US") in setOf("G", "PG")
+    }
+
+    /** Pre-school/children's ratings, or TMDB's "Kids" genre without a teen/adult rating. */
+    fun tvKidsSafe(id: Int): Boolean {
+        val o = get("/tv/$id", mapOf("append_to_response" to "content_ratings"), MONTH)
+        val ratings = HashMap<String, String>()
+        o.optJSONObject("content_ratings")?.optJSONArray("results")?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { r -> ratings[r.optString("iso_3166_1")] = r.optString("rating").trim() }
+        }
+        val genres = o.optJSONArray("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optInt("id") } }.orEmpty()
+        val us = ratings["US"]
+        val gb = ratings["GB"]
+        if (us in setOf("TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G") || gb in KIDS_GB) return true
+        return 10762 in genres && us !in setOf("TV-PG", "TV-14", "TV-MA") && gb !in setOf("12", "12A", "15", "18")
+    }
+
     fun imdbId(tv: Boolean, id: Int): String? =
         runCatching { get(if (tv) "/tv/$id/external_ids" else "/movie/$id/external_ids", maxAgeMs = 30L * 24 * 60 * 60 * 1000) }
             .getOrNull()?.str("imdb_id")?.takeIf { it.startsWith("tt") }
@@ -323,3 +397,19 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
 }
 
 data class PersonCredits(val name: String, val photo: String?, val credits: List<TmdbListItem>)
+
+data class CollectionRef(val id: Int, val name: String, val poster: String?, val backdrop: String?)
+
+data class CollectionInfo(
+    val id: Int,
+    val name: String,
+    val overview: String?,
+    val poster: String?,
+    val backdrop: String?,
+    val parts: List<TmdbListItem>,
+    val popularity: Double,
+)
+
+private val KIDS_GB = setOf("U", "PG")
+private const val WEEK = 7L * 24 * 60 * 60 * 1000
+private const val MONTH = 30L * 24 * 60 * 60 * 1000

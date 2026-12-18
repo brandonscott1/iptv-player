@@ -430,4 +430,36 @@ class ScreenshotTest {
             )
         }
     }
+
+    private fun useKidsProfile() {
+        val repo = GlassApp.repo
+        val store = repo.store
+        val kp = store.newProfile("Maya").copy(kids = true, colour = 3)
+        store.saveProfile(kp)
+        store.selectProfile(kp.id)
+        val c = repo.catalogue.value
+        repo.setKidsForPreview(com.bscott.glasstv.data.KidsSet(c.movies.map { it.key }, c.series.map { it.key }))
+        store.saveProgress(WatchProgress("s:caminandes:1:2", "episode", "Caminandes", "S1 E2", wide("caminandes", "cw0", 2), 60_000L, 150_000L, System.currentTimeMillis(), "s:caminandes", 1, 2))
+        Thread.sleep(500)
+    }
+
+    @Test fun s20_kidsHome() {
+        useKidsProfile()
+        shot("20-kids-home") { com.bscott.glasstv.ui.KidsHomeScreen(Navigator(listOf(Route.KidsHome))) }
+    }
+
+    @Test fun s21_kidsSeries() {
+        useKidsProfile()
+        shot("21-kids-series") { com.bscott.glasstv.ui.KidsSeriesScreen(nav(Route.KidsSeries("s:caminandes")), "s:caminandes") }
+    }
+
+    @Test fun s22_collection() {
+        val repo = GlassApp.repo
+        val films = repo.catalogue.value.movies.take(4)
+        repo.setCollectionsForPreview(
+            listOf(com.bscott.glasstv.data.FilmCollection(1, "Open Movie Collection", "Short films from the Blender Foundation, in the order they were released.", films.firstOrNull()?.poster, films.firstOrNull()?.backdrop, films.map { it.key }))
+        )
+        Thread.sleep(300)
+        shot("22-collection") { com.bscott.glasstv.ui.CollectionScreen(nav(Route.Collection(1)), 1) }
+    }
 }

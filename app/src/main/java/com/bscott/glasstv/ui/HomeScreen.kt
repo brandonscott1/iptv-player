@@ -157,6 +157,8 @@ fun HomeScreen(nav: Navigator) {
         value = runCatching { repo.becauseYouWatched(cat, progress) }.getOrDefault(emptyList())
     }
 
+    val collections = rememberVisibleCollections(cat)
+
     val listState = rememberLazyListState()
     var heroFocused by remember { mutableStateOf(false) }
     LaunchedEffect(heroFocused) {
@@ -250,6 +252,11 @@ fun HomeScreen(nav: Navigator) {
                     itemsIndexed(list, key = { _, it -> it.key }) { i, it ->
                         RankedPosterCard(i + 1, it) { nav.go(if (it.tv) Route.SeriesInfo(it.key) else Route.Film(it.key)) }
                     }
+                }
+            }
+            if (collections.isNotEmpty()) shelf("collections", "Film Collections") {
+                items(collections.take(20), key = { it.id }) { c ->
+                    CollectionCard(c, modifier = Modifier.width(250.dp)) { nav.go(Route.Collection(c.id)) }
                 }
             }
             (becauseRows.take(1) + homeRows.take(2) + becauseRows.drop(1) + homeRows.drop(2)).forEach { row ->

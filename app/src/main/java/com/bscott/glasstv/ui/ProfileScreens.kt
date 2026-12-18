@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
@@ -142,6 +143,7 @@ fun ProfilesScreen(nav: Navigator) {
         when {
             manage && p.locked -> { pinFor = p; pinForEdit = true; pinError = null }
             manage -> nav.go(Route.ProfileEdit(p.id))
+            p.kids -> enter(p) // a kids profile's PIN is for leaving it, not entering
             p.locked -> { pinFor = p; pinForEdit = false; pinError = null }
             else -> enter(p)
         }
@@ -176,6 +178,7 @@ fun ProfilesScreen(nav: Navigator) {
                         onClick = { choose(p) },
                         badge = when {
                             manage -> Icons.Filled.Edit
+                            p.kids -> Icons.Filled.ChildCare
                             p.locked -> Icons.Filled.Lock
                             else -> null
                         },
@@ -406,7 +409,15 @@ fun ProfileEditScreen(nav: Navigator, id: String?) {
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                T("PIN lock", size = 13.sp, color = G.TextDim, modifier = Modifier.width(154.dp))
+                T("Kids profile", size = 13.sp, color = G.TextDim, modifier = Modifier.width(154.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SelectChip("Off", !p.kids) { p = p.copy(kids = false) }
+                    SelectChip("On", p.kids) { p = p.copy(kids = true) }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(if (p.kids) "Exit PIN" else "PIN lock", size = 13.sp, color = G.TextDim, modifier = Modifier.width(154.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (p.locked) {
                         T("On", size = 13.sp, modifier = Modifier.padding(end = 6.dp))
@@ -421,7 +432,11 @@ fun ProfileEditScreen(nav: Navigator, id: String?) {
         }
 
         Spacer(Modifier.height(10.dp))
-        T("Favourites, Continue Watching and the last channel are kept separately for each profile. Providers are shared.", size = 12.sp, color = G.TextFaint, maxLines = 2)
+        T(
+            if (p.kids) "Kids profiles only show children's films, shows and channels, in a bright, simple layout with no settings. Set an exit PIN so they can't switch to other profiles. Halo stays in the kids profile after a restart."
+            else "Favourites, Continue Watching and the last channel are kept separately for each profile. Providers are shared.",
+            size = 12.sp, color = if (p.kids && !p.locked) G.Accent else G.TextFaint, maxLines = 3,
+        )
         Spacer(Modifier.weight(1f))
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -450,7 +465,7 @@ fun ProfileEditScreen(nav: Navigator, id: String?) {
     if (pinStep > 0) {
         PinPad(
             title = if (pinStep == 1) "Choose a 4-digit PIN" else "Enter the PIN again",
-            subtitle = "Needed to open ${p.name}",
+            subtitle = if (p.kids) "Needed to leave ${p.name}" else "Needed to open ${p.name}",
             error = pinError,
             onPin = { pin ->
                 if (pinStep == 1) {

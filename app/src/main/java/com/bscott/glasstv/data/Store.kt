@@ -47,6 +47,8 @@ data class Profile(
     val pinHash: String? = null,
     val pinSalt: String? = null,
     val startScreen: String = START_HOME,
+    /** Kids profile: kid-safe content only, its own playful look; its PIN is needed to leave, not to enter. */
+    val kids: Boolean = false,
 ) {
     val locked: Boolean get() = pinHash != null
 
@@ -195,7 +197,7 @@ class Store(private val context: Context) {
         list.forEach { p ->
             arr.put(JSONObject().apply {
                 put("id", p.id); put("name", p.name); put("colour", p.colour)
-                put("pinHash", p.pinHash ?: ""); put("pinSalt", p.pinSalt ?: ""); put("start", p.startScreen)
+                put("pinHash", p.pinHash ?: ""); put("pinSalt", p.pinSalt ?: ""); put("start", p.startScreen); put("kids", p.kids)
             })
         }
         global.edit().putString("profiles", arr.toString()).apply()
@@ -215,6 +217,7 @@ class Store(private val context: Context) {
                     pinHash = o.optString("pinHash").ifBlank { null },
                     pinSalt = o.optString("pinSalt").ifBlank { null },
                     startScreen = o.optString("start", Profile.START_HOME),
+                    kids = o.optBoolean("kids", false),
                 )
             }
         } catch (e: Exception) { emptyList() }
