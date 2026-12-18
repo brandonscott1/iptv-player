@@ -73,6 +73,12 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     val exo = playback.player
     val store = GlassApp.repo.store
     val session by playback.session.collectAsState()
+    // Kids profiles get the YouTube Kids-style controls and "Up next" (same playback underneath).
+    val kids = remember { store.active.value.kids }
+    var kidsFocused by remember { mutableStateOf(false) }
+    var kidsEnded by remember { mutableStateOf(false) }
+    val kidsPlayFr = remember { FocusRequester() }
+    val kidsNextFr = remember { FocusRequester() }
 
     var overlay by remember { mutableStateOf(true) }
     var overlayTick by remember { mutableIntStateOf(0) }
@@ -156,6 +162,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                 if (nextEp != null && store.autoplayNext && !nextCancelled) { playNext(); break }
                 finished = true
                 save(markWatched = true)
+                if (kids) { kidsEnded = true; break } // stay for the big "Up next" tiles
                 nav.back()
                 break
             }
@@ -275,6 +282,12 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, iconsFocused, trackMenu, onlineList, timingOpen) {
         if (overlay && playing && !buttonsFocused && !iconsFocused && trackMenu == null && onlineList == null && !timingOpen) { delay(4_500); overlay = false }
     }
+    // Kids: controls take focus when shown; hidden again, the video does.
+    LaunchedEffect(overlay, kidsEnded) {
+        if (!kids || kidsEnded) return@LaunchedEffect
+        withFrameNanos { }
+        if (overlay) requestFocusSafely(kidsPlayFr) else requestFocusSafely(fr)
+    }
     // Back on the subtitles button once the timing menu closes.
     var timingSeen by remember { mutableStateOf(false) }
     LaunchedEffect(timingOpen) {
@@ -306,6 +319,28 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             .background(Color.Black)
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (kids) {
+                    // On the big buttons or Up next tiles: normal navigation.
+                    if (kidsFocused) { poke(); return@onKeyEvent false }
+                    return@onKeyEvent when (e.key) {
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            val skip = skipOffer
+                            when {
+                                skip != null -> { exo.seekTo(skip.second.endMs); position = skip.second.endMs }
+                                session?.status == PlayerController.Status.FAILED -> playback.retry()
+                                else -> poke()
+                            }
+                            true
+                        }
+                        Key.MediaPlayPause, Key.Spacebar -> { exo.playWhenReady = !exo.playWhenReady; poke(); true }
+                        Key.MediaPlay -> { exo.play(); poke(); true }
+                        Key.MediaPause -> { exo.pause(); poke(); true }
+                        Key.MediaRewind -> { seekBy(-10_000); true }
+                        Key.MediaFastForward -> { seekBy(10_000); true }
+                        Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.Menu -> { poke(); true }
+                        else -> false
+                    }
+                }
                 if (buttonsFocused) {
                     // On the pills: Up goes back to scrubbing, everything else is normal navigation.
                     return@onKeyEvent if (e.key == Key.DirectionUp) { requestFocusSafely(fr); poke(); true } else { poke(); false }
@@ -382,7 +417,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
 
         // Next episode, Netflix-style: counts down, OK plays now, Back keeps watching the credits.
         AnimatedVisibility(
-            visible = showNext, enter = fadeIn(), exit = fadeOut(),
+            visible = showNext && !kids, enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 60.dp, bottom = if (overlay) 196.dp else 60.dp),
         ) {
             val ep = nextEp
@@ -404,7 +439,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
 
         // Paused: a quiet glass play symbol in the middle (tvOS style).
         AnimatedVisibility(
-            visible = !playing && session?.status != PlayerController.Status.FAILED && session?.status != PlayerController.Status.LOADING,
+            visible = !kids && !playing && session?.status != PlayerController.Status.FAILED && session?.status != PlayerController.Status.LOADING,
             enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center),
         ) {
             Box(Modifier.size(76.dp).clip(CircleShape).glass(corner = 38.dp, tint = Color(0x55000000)), contentAlignment = Alignment.Center) {
@@ -412,7 +447,51 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             }
         }
 
-        AnimatedVisibility(visible = overlay, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        if (kids) {
+            val upNext = showNext || kidsEnded
+            AnimatedVisibility(visible = overlay && !upNext, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+                KidsPlayerControls(
+                    title = title,
+                    subtitle = if (req.kind == "episode") "Series ${req.season} · Episode ${req.episode}" else null,
+                    playing = playing, position = position, duration = duration,
+                    subtitlesOn = if (streamHasSubs() || (canFindOnline && repo.hasSubtitleKey)) (cues != null || store.preferredSubtitles != null) else null,
+                    playFocus = kidsPlayFr,
+                    onActivity = { poke() },
+                    onFocusedChange = { kidsFocused = it },
+                    onPlayPause = {
+                        if (session?.status == PlayerController.Status.FAILED) playback.retry() else exo.playWhenReady = !exo.playWhenReady
+                    },
+                    onSeek = { seekBy(it) },
+                    onSubtitles = {
+                        if (cues != null || store.preferredSubtitles != null) {
+                            store.preferredSubtitles = null; cues = null; cueSource = null
+                            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                            playback.notify("Subtitles off")
+                        } else {
+                            val lang = repo.subtitleLanguage()
+                            store.preferredSubtitles = lang
+                            if (streamHasSubs()) {
+                                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(lang).build()
+                                playback.notify("Subtitles on")
+                            } else searchOnline(auto = true)
+                        }
+                    },
+                )
+            }
+            AnimatedVisibility(visible = upNext, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+                KidsUpNext(
+                    heading = if (showNext) "Up next" else "What's next?",
+                    picks = kidsPicks(nav, req, if (kidsEnded) nextEp else null) { if (showNext && nextEp != null) playNext() },
+                    countdown = if (showNext) countdown else null,
+                    firstFocus = kidsNextFr,
+                    onFocusedChange = { kidsFocused = it },
+                )
+            }
+            LaunchedEffect(upNext) { if (upNext) { withFrameNanos { }; requestFocusSafely(kidsNextFr) } }
+        }
+
+        AnimatedVisibility(visible = overlay && !kids, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0xDD000000))))) {
                 Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 60.dp, top = 120.dp, bottom = 34.dp)) {
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -573,6 +652,63 @@ private fun trackOptions(exo: androidx.media3.exoplayer.ExoPlayer, type: Int, st
         }
     }
     return out
+}
+
+/**
+ * Kids "Up next": the next episode (playing it now), or the next episode after the end, then a
+ * few more kid-safe shows or films (not this one, not already finished).
+ */
+@Composable
+private fun kidsPicks(nav: Navigator, req: PlayRequest, nextAfterEnd: com.bscott.glasstv.data.Episode?, playNextNow: () -> Unit): List<KidsPick> {
+    val repo = GlassApp.repo
+    val cat = repo.visible.collectAsState().value
+    val progress = repo.store.progress.collectAsState().value
+    val tmdb = repo.tmdb.collectAsState().value
+    val series = if (req.kind == "episode") cat.seriesByKey[req.refKey] else null
+    val next = remember(req.progressKey) { mutableStateOf<com.bscott.glasstv.data.Episode?>(null) }
+    LaunchedEffect(req.progressKey) {
+        if (series != null) next.value = runCatching { repo.nextEpisode(series, req.season, req.episode) }.getOrNull()
+    }
+    return remember(cat, next.value, nextAfterEnd) {
+        val out = ArrayList<KidsPick>()
+        val ep = next.value ?: nextAfterEnd
+        if (series != null && ep != null) {
+            out.add(
+                KidsPick(
+                    "next", ep.image ?: series.backdrop ?: series.cover, null, ep.title.ifBlank { "Episode ${ep.episode}" },
+                    "Next episode · ${ep.episode}",
+                ) {
+                    if (nextAfterEnd == null) playNextNow()
+                    else nav.replace(
+                        Route.Play(
+                            PlayRequest(
+                                progressKey = ep.key, kind = "episode", title = req.title,
+                                subtitle = "S${ep.season} E${ep.episode} · ${ep.title}", image = ep.image ?: req.image,
+                                sources = listOf(ep.source), refKey = req.refKey, season = ep.season, episode = ep.episode,
+                            )
+                        )
+                    )
+                }
+            )
+        }
+        val watched = progress.values.filter { it.watched }.mapTo(HashSet()) { it.refKey }
+        if (req.kind == "episode") {
+            cat.series.asSequence().filter { it.key != req.refKey }.take(5).forEach { s ->
+                out.add(KidsPick("s" + s.key, tmdb[s.key]?.backdrop ?: s.backdrop ?: s.cover, tmdb[s.key]?.logo, com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(s.name), null) {
+                    nav.replace(Route.KidsSeries(s.key))
+                })
+            }
+        } else {
+            val here = cat.movieByKey[req.refKey]
+            (cat.movies.filter { it.category == here?.category } + cat.movies).asSequence()
+                .filter { it.key != req.refKey && it.key !in watched }.distinctBy { it.key }.take(5).forEach { m ->
+                    out.add(KidsPick("m" + m.key, tmdb[m.key]?.backdrop ?: m.backdrop ?: m.poster, tmdb[m.key]?.logo, com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(m.name), m.year) {
+                        nav.replace(Route.Play(kidsFilmRequest(m, progress["m:${m.key}"], tmdb[m.key]?.backdrop)))
+                    })
+                }
+        }
+        out
+    }
 }
 
 private val SUB_SIZE_NAMES = listOf("Small", "Medium", "Large")

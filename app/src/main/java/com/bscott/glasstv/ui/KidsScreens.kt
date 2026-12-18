@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
@@ -92,31 +93,33 @@ private val KidsFont = FontFamily(
     Font(R.font.fredoka_600, FontWeight.SemiBold),
     Font(R.font.fredoka_700, FontWeight.Bold),
 )
-private val Navy = Color(0xFF1B2A4A)
-private val Bouncy = spring<Float>(dampingRatio = 0.48f, stiffness = 380f)
+internal val KidsNavy = Color(0xFF1B2A4A)
+internal val KidsBouncy = spring<Float>(dampingRatio = 0.48f, stiffness = 380f)
 
 private enum class KidsTab(val label: String, val icon: ImageVector, val colour: Color) {
+    HOME("Home", Icons.Filled.Home, Color(0xFFFF6B5B)),
     SHOWS("Shows", Icons.Filled.Tv, Color(0xFFFF5F98)),
     FILMS("Films", Icons.Filled.Movie, Color(0xFFFF9F1C)),
     LIVE("Live TV", Icons.Filled.LiveTv, Color(0xFF18B9A8)),
-    AGAIN("Watch again", Icons.Filled.Replay, Color(0xFF8B78FF)),
 }
 
-private val TileColours = listOf(Color(0xFFFF5F98), Color(0xFFFF9F1C), Color(0xFF18B9A8), Color(0xFF8B78FF), Color(0xFF3D9BFF), Color(0xFF7BC74D))
+internal val KidsTileColours = listOf(Color(0xFFFF5F98), Color(0xFFFF9F1C), Color(0xFF18B9A8), Color(0xFF8B78FF), Color(0xFF3D9BFF), Color(0xFF7BC74D))
 
 @Composable
-private fun KidsText(
+internal fun KidsText(
     text: String,
     size: TextUnit,
     modifier: Modifier = Modifier,
     weight: FontWeight = FontWeight.Bold,
-    color: Color = Navy,
+    color: Color = KidsNavy,
     maxLines: Int = 1,
     align: TextAlign? = null,
+    shadow: androidx.compose.ui.graphics.Shadow? = null,
 ) {
     Text(
         text, modifier = modifier, fontFamily = KidsFont, fontSize = size, fontWeight = weight, color = color,
         maxLines = maxLines, overflow = TextOverflow.Ellipsis, textAlign = align, lineHeight = size * 1.15f,
+        style = androidx.compose.ui.text.TextStyle(shadow = shadow),
     )
 }
 
@@ -155,7 +158,7 @@ fun KidsBackground(content: @Composable BoxScope.() -> Unit) {
 @Composable
 private fun Bubble(tab: KidsTab, selected: Boolean, focusRequester: FocusRequester, onSelect: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.14f else if (selected) 1.04f else 1f, Bouncy, label = "bubble")
+    val scale by animateFloatAsState(if (focused) 1.14f else if (selected) 1.04f else 1f, KidsBouncy, label = "bubble")
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(120.dp)) {
         FocusCard(
             onClick = onSelect, corner = 46.dp, style = FocusStyle.Lift, focusedScale = 1f, tint = Color.Transparent,
@@ -171,13 +174,13 @@ private fun Bubble(tab: KidsTab, selected: Boolean, focusRequester: FocusRequest
             ) { Icon(tab.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp)) }
         }
         Spacer(Modifier.height(10.dp))
-        KidsText(tab.label, 18.sp, color = if (selected || focused) Navy else Navy.copy(alpha = 0.7f))
+        KidsText(tab.label, 18.sp, color = if (selected || focused) KidsNavy else KidsNavy.copy(alpha = 0.7f))
     }
 }
 
 /** A large rounded picture tile with a bouncy focus and a thick white border. */
 @Composable
-private fun KidsTile(
+internal fun KidsTile(
     image: String?,
     logo: String?,
     title: String,
@@ -185,15 +188,18 @@ private fun KidsTile(
     subtitle: String? = null,
     progress: Float? = null,
     contain: Boolean = false,
+    light: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.07f else 1f, Bouncy, label = "tile")
+    val scale by animateFloatAsState(if (focused) 1.07f else 1f, KidsBouncy, label = "tile")
     val shape = RoundedCornerShape(24.dp)
     Column(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
         FocusCard(
             onClick = onClick, corner = 24.dp, style = FocusStyle.Lift, focusedScale = 1f, tint = colour,
-            onFocusChange = { focused = it },
+            onFocusChange = { focused = it; if (it) onFocus() }, focusRequester = focusRequester,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
         ) { f ->
             Box(Modifier.fillMaxSize().clip(shape).background(if (contain) Color.White else colour)) {
@@ -223,8 +229,8 @@ private fun KidsTile(
             }
         }
         Spacer(Modifier.height(10.dp))
-        KidsText(title, 18.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
-        if (subtitle != null) KidsText(subtitle, 14.sp, weight = FontWeight.Medium, color = Navy.copy(alpha = 0.65f), modifier = Modifier.padding(horizontal = 6.dp))
+        KidsText(title, 18.sp, weight = FontWeight.SemiBold, color = if (light) Color.White else KidsNavy, modifier = Modifier.padding(horizontal = 6.dp))
+        if (subtitle != null) KidsText(subtitle, 14.sp, weight = FontWeight.Medium, color = if (light) Color(0xCCFFFFFF) else KidsNavy.copy(alpha = 0.65f), modifier = Modifier.padding(horizontal = 6.dp))
     }
 }
 
@@ -232,7 +238,7 @@ private fun KidsTile(
 @Composable
 private fun KidsPill(label: String, icon: ImageVector?, colour: Color, selected: Boolean = false, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.1f else 1f, Bouncy, label = "pill")
+    val scale by animateFloatAsState(if (focused) 1.1f else 1f, KidsBouncy, label = "pill")
     FocusCard(
         onClick = onClick, corner = 24.dp, style = FocusStyle.Lift, focusedScale = 1f,
         tint = if (selected) colour else Color(0xB3FFFFFF), focusedTint = if (selected) colour else Color.White,
@@ -244,10 +250,10 @@ private fun KidsPill(label: String, icon: ImageVector?, colour: Color, selected:
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = if (selected) Color.White else Navy, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = if (selected) Color.White else KidsNavy, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            KidsText(label, 18.sp, color = if (selected) Color.White else Navy)
+            KidsText(label, 18.sp, color = if (selected) Color.White else KidsNavy)
         }
     }
 }
@@ -270,11 +276,22 @@ private fun ReadyingMessage(text: String) {
     }
 }
 
-private fun kidsFilmRequest(m: VodItem, p: WatchProgress?, backdrop: String?) = PlayRequest(
+internal fun kidsFilmRequest(m: VodItem, p: WatchProgress?, backdrop: String?) = PlayRequest(
     progressKey = "m:${m.key}", kind = "movie", title = m.name, subtitle = m.year ?: "",
     image = backdrop ?: m.backdrop ?: m.poster, sources = m.sources, refKey = m.key,
     startMs = if (p == null || p.watched) 0 else p.positionMs,
 )
+
+/** One kids home row. */
+private class KidsRow(val id: String, val title: String, val items: List<KidsItem>)
+
+/** A thing on a kids tile: a show, a film, a channel, or something to carry on with. */
+private sealed class KidsItem(val key: String) {
+    class Show(val s: com.bscott.glasstv.data.SeriesItem) : KidsItem("s" + s.key)
+    class Film(val m: VodItem) : KidsItem("m" + m.key)
+    class Channel(val ch: com.bscott.glasstv.data.Channel) : KidsItem("c" + ch.key)
+    class Again(val w: WatchProgress) : KidsItem("a" + w.key)
+}
 
 @Composable
 fun KidsHomeScreen(nav: Navigator) {
@@ -287,25 +304,38 @@ fun KidsHomeScreen(nav: Navigator) {
     val tmdb by repo.tmdb.collectAsState()
     val now = rememberNow()
 
-    // Watch again: kid-safe things already started, newest first.
+    // Keep watching: kid-safe things already started (not finished), newest first.
     val again = remember(progress, cat.movies, cat.series) {
         progress.values.asSequence()
             .filter { (it.kind == "movie" && it.refKey in cat.movieByKey) || (it.kind == "episode" && it.refKey in cat.seriesByKey) }
             .sortedByDescending { it.updatedAt }
-            .distinctBy { it.refKey }.take(30).toList()
+            .distinctBy { it.refKey }
+            .filter { !(it.kind == "movie" && it.watched) }
+            .take(20).toList()
     }
-    val tabs = remember(again.isEmpty()) { KidsTab.values().filter { it != KidsTab.AGAIN || again.isNotEmpty() } }
-    var tab by rememberSaveable { mutableStateOf(KidsTab.SHOWS) }
-    if (tab !in tabs) tab = KidsTab.SHOWS
+    // "Because you watched": recommendations matched against the kid-safe library only.
+    val because by produceState(emptyList<com.bscott.glasstv.data.TmdbRow>(), progress.size, cat.movies, cat.series) {
+        value = runCatching { repo.becauseYouWatched(cat, progress) }.getOrDefault(emptyList())
+    }
+    val rows = remember(cat, again, because) { kidsHomeRows(cat, again, because) }
+
+    var tab by rememberSaveable { mutableStateOf(KidsTab.HOME) }
     val bubbleFr = remember { KidsTab.values().associateWith { FocusRequester() } }
     var askPin by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf<String?>(null) }
-    val grid = rememberLazyGridState()
-    var gridFocused by remember { mutableStateOf(false) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    var bubblesFocused by remember { mutableStateOf(false) }
+    // Back from the player lands on the tile you chose.
+    var lastKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val lastFr = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(bubbleFr.getValue(tab)) }
-    BackToTop(enabled = gridFocused) {
-        grid.scrollToItem(0)
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        val restored = lastKey != null && runCatching { lastFr.requestFocus() }.isSuccess
+        if (!restored) requestFocusSafely(bubbleFr.getValue(tab))
+    }
+    BackToTop(enabled = !bubblesFocused) {
+        list.scrollToItem(0)
         withFrameNanos { }
         requestFocusSafely(bubbleFr.getValue(tab))
     }
@@ -314,45 +344,110 @@ fun KidsHomeScreen(nav: Navigator) {
         if (profile.locked) { pinError = null; askPin = true } else nav.toProfiles()
     }
 
-    KidsBackground {
-        Column(Modifier.fillMaxSize().padding(start = G.SafeH, end = G.SafeH, top = G.SafeV - 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).clip(CircleShape).border(4.dp, Color.White, CircleShape)) { Avatar(profile, 54.dp) }
-                Spacer(Modifier.width(14.dp))
-                KidsText("Hi ${profile.name}!", 30.sp)
-                Spacer(Modifier.weight(1f))
-                KidsPill("Grown-ups", Icons.Filled.Lock, Navy) { leave() }
+    @Composable
+    fun Tile(item: KidsItem, light: Boolean = false) {
+        val fr = if (item.key == lastKey) lastFr else null
+        val onFocus = { lastKey = item.key }
+        when (item) {
+            is KidsItem.Show -> {
+                val s = item.s
+                val art = wideArt(rememberTitled(true, s.tmdbId ?: tmdb[s.key]?.id), s.backdrop ?: s.cover)
+                KidsTile(art.image ?: s.cover, art.logo, ChannelMatcher.cleanVodTitle(s.name), kidsColour(s.key), light = light, focusRequester = fr, onFocus = onFocus) {
+                    nav.go(Route.KidsSeries(s.key))
+                }
             }
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                tabs.forEach { t -> Bubble(t, t == tab, bubbleFr.getValue(t)) { tab = t } }
+            is KidsItem.Film -> {
+                val m = item.m
+                val art = wideArt(rememberTitled(false, m.tmdbId ?: tmdb[m.key]?.id), m.backdrop ?: m.poster)
+                val p = progress["m:${m.key}"]
+                KidsTile(
+                    art.image ?: m.poster, art.logo, ChannelMatcher.cleanVodTitle(m.name), kidsColour(m.key),
+                    progress = p?.takeIf { !it.watched }?.fraction, focusRequester = fr, onFocus = onFocus,
+                ) { nav.go(Route.Play(kidsFilmRequest(m, p, tmdb[m.key]?.backdrop))) }
             }
-            Spacer(Modifier.height(18.dp))
-
-            val readying = kidsSet == null && (tab == KidsTab.SHOWS || tab == KidsTab.FILMS)
-            val empty = when (tab) {
-                KidsTab.SHOWS -> cat.series.isEmpty()
-                KidsTab.FILMS -> cat.movies.isEmpty()
-                KidsTab.LIVE -> cat.channels.isEmpty()
-                KidsTab.AGAIN -> again.isEmpty()
+            is KidsItem.Channel -> {
+                val ch = item.ch
+                KidsTile(
+                    ch.logo, null, ch.name.replace(Regex("(?i)^\\s*[a-z]{2,3}\\s*[:|]\\s*"), ""), kidsColour(ch.key),
+                    subtitle = cat.nowNext(ch, now).first?.title, contain = true, focusRequester = fr, onFocus = onFocus,
+                ) { nav.go(Route.Live(ch.key, showList = false)) }
             }
-            when {
-                readying -> ReadyingMessage("Getting your shows ready…")
-                empty -> ReadyingMessage(
-                    when (tab) {
-                        KidsTab.LIVE -> "No children's channels found"
-                        else -> if (cat.loading) "Getting your shows ready…" else "Nothing here yet"
-                    }
-                )
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    state = grid,
-                    contentPadding = PaddingValues(top = 10.dp, bottom = 50.dp, start = 6.dp, end = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(30.dp),
-                    verticalArrangement = Arrangement.spacedBy(26.dp),
-                    modifier = Modifier.fillMaxSize().onFocusChanged { gridFocused = it.hasFocus }.pageKeys(rows = 2),
+            is KidsItem.Again -> {
+                val w = item.w
+                KidsTile(
+                    w.image, null, ChannelMatcher.cleanVodTitle(w.title), kidsColour(w.refKey),
+                    subtitle = if (w.kind == "episode") "Series ${w.season} · Episode ${w.episode}" else null,
+                    progress = w.fraction.takeIf { !w.watched }, focusRequester = fr, onFocus = onFocus,
                 ) {
-                    kidsTabItems(tab, nav, cat, again, progress, tmdb, now)
+                    if (w.kind == "movie") cat.movieByKey[w.refKey]?.let { m -> nav.go(Route.Play(kidsFilmRequest(m, w, null))) }
+                    else nav.go(Route.KidsSeries(w.refKey))
+                }
+            }
+        }
+    }
+
+    KidsBackground {
+        androidx.compose.foundation.lazy.LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(top = G.SafeV - 6.dp, bottom = 60.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(key = "header") {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = G.SafeH)) {
+                    Box(Modifier.size(54.dp).clip(CircleShape).border(4.dp, Color.White, CircleShape)) { Avatar(profile, 54.dp) }
+                    Spacer(Modifier.width(14.dp))
+                    KidsText("Hi ${profile.name}!", 30.sp)
+                    Spacer(Modifier.weight(1f))
+                    KidsPill("Grown-ups", Icons.Filled.Lock, KidsNavy) { leave() }
+                }
+            }
+            item(key = "bubbles") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.padding(horizontal = G.SafeH).padding(top = 14.dp, bottom = 8.dp).onFocusChanged { bubblesFocused = it.hasFocus },
+                ) {
+                    KidsTab.values().forEach { t -> Bubble(t, t == tab, bubbleFr.getValue(t)) { tab = t } }
+                }
+            }
+
+            val readying = kidsSet == null
+            when {
+                readying && tab != KidsTab.LIVE -> item(key = "ready") { ReadyingMessage("Getting your shows ready…") }
+                tab == KidsTab.HOME -> {
+                    if (rows.isEmpty()) item(key = "empty") { ReadyingMessage(if (cat.loading) "Getting your shows ready…" else "Nothing here yet") }
+                    rows.forEach { row ->
+                        item(key = "row-" + row.id) {
+                            Column(Modifier.padding(top = 10.dp)) {
+                                KidsText(row.title, 26.sp, modifier = Modifier.padding(horizontal = G.SafeH))
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                                    contentPadding = PaddingValues(horizontal = G.SafeH, vertical = 16.dp),
+                                ) {
+                                    items(row.items, key = { it.key }) { item -> Box(Modifier.width(300.dp)) { Tile(item) } }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val all: List<KidsItem> = when (tab) {
+                        KidsTab.SHOWS -> cat.series.map { KidsItem.Show(it) }
+                        KidsTab.FILMS -> cat.movies.map { KidsItem.Film(it) }
+                        else -> cat.channels.map { KidsItem.Channel(it) }
+                    }
+                    if (all.isEmpty()) item(key = "empty") {
+                        ReadyingMessage(if (tab == KidsTab.LIVE) "No children's channels found" else "Nothing here yet")
+                    }
+                    items(all.chunked(3), key = { it.first().key }) { line ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(30.dp),
+                            modifier = Modifier.padding(horizontal = G.SafeH).padding(top = 12.dp, bottom = 10.dp),
+                        ) {
+                            line.forEach { item -> Box(Modifier.weight(1f)) { Tile(item) } }
+                            repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
                 }
             }
         }
@@ -371,49 +466,40 @@ fun KidsHomeScreen(nav: Navigator) {
     }
 }
 
-private fun LazyGridScope.kidsTabItems(
-    tab: KidsTab,
-    nav: Navigator,
+internal fun kidsColour(key: String) = KidsTileColours[(key.hashCode() and 0x7fffffff) % KidsTileColours.size]
+
+/** Home rows: carry on, recommendations, popular, on TV, then the provider's own children's categories. */
+private fun kidsHomeRows(
     cat: com.bscott.glasstv.data.Catalogue,
     again: List<WatchProgress>,
-    progress: Map<String, WatchProgress>,
-    tmdb: Map<String, com.bscott.glasstv.data.TmdbInfo>,
-    now: Long,
-) {
-    when (tab) {
-        KidsTab.SHOWS -> items(cat.series, key = { "s" + it.key }) { s ->
-            val art = wideArt(rememberTitled(true, s.tmdbId ?: tmdb[s.key]?.id), s.backdrop ?: s.cover)
-            KidsTile(art.image ?: s.cover, art.logo, ChannelMatcher.cleanVodTitle(s.name), TileColours[(s.key.hashCode() and 0x7fffffff) % TileColours.size]) {
-                nav.go(Route.KidsSeries(s.key))
-            }
+    because: List<com.bscott.glasstv.data.TmdbRow>,
+): List<KidsRow> {
+    val rows = ArrayList<KidsRow>()
+    if (again.isNotEmpty()) rows.add(KidsRow("again", "Keep watching", again.map { KidsItem.Again(it) }))
+    because.forEach { r ->
+        val items = r.items.mapNotNull { t ->
+            if (t.tv) cat.seriesByKey[t.key]?.let { KidsItem.Show(it) } else cat.movieByKey[t.key]?.let { KidsItem.Film(it) }
         }
-        KidsTab.FILMS -> items(cat.movies, key = { "m" + it.key }) { m ->
-            val art = wideArt(rememberTitled(false, m.tmdbId ?: tmdb[m.key]?.id), m.backdrop ?: m.poster)
-            val p = progress["m:${m.key}"]
-            KidsTile(
-                art.image ?: m.poster, art.logo, ChannelMatcher.cleanVodTitle(m.name),
-                TileColours[(m.key.hashCode() and 0x7fffffff) % TileColours.size],
-                progress = p?.takeIf { !it.watched }?.fraction,
-            ) { nav.go(Route.Play(kidsFilmRequest(m, p, tmdb[m.key]?.backdrop))) }
-        }
-        KidsTab.LIVE -> items(cat.channels, key = { "c" + it.key }) { ch ->
-            val on = cat.nowNext(ch, now).first
-            KidsTile(
-                ch.logo, null, ch.name.replace(Regex("(?i)^\\s*[a-z]{2,3}\\s*[:|]\\s*"), ""), TileColours[(ch.key.hashCode() and 0x7fffffff) % TileColours.size],
-                subtitle = on?.title, contain = true,
-            ) { nav.go(Route.Live(ch.key, showList = false)) }
-        }
-        KidsTab.AGAIN -> items(again, key = { "a" + it.key }) { w ->
-            KidsTile(
-                w.image, null, ChannelMatcher.cleanVodTitle(w.title), TileColours[(w.refKey.hashCode() and 0x7fffffff) % TileColours.size],
-                subtitle = if (w.kind == "episode") "Series ${w.season} · Episode ${w.episode}" else null,
-                progress = w.fraction.takeIf { !w.watched },
-            ) {
-                if (w.kind == "movie") cat.movieByKey[w.refKey]?.let { m -> nav.go(Route.Play(kidsFilmRequest(m, w, null))) }
-                else nav.go(Route.KidsSeries(w.refKey))
-            }
-        }
+        if (items.size >= 3) rows.add(KidsRow(r.id, r.title, items))
     }
+    if (cat.series.isNotEmpty()) rows.add(KidsRow("pop-shows", "Popular shows", cat.series.take(16).map { KidsItem.Show(it) }))
+    if (cat.movies.isNotEmpty()) rows.add(KidsRow("pop-films", "Popular films", cat.movies.take(16).map { KidsItem.Film(it) }))
+    if (cat.channels.isNotEmpty()) rows.add(KidsRow("on-tv", "On TV now", cat.channels.take(16).map { KidsItem.Channel(it) }))
+    // The provider's children's categories (e.g. "Disney", "Cartoons") with enough in them.
+    val shownLabels = HashSet<String>()
+    fun categoryRows(byCat: Map<String?, List<KidsItem>>, prefix: String) {
+        byCat.entries
+            .mapNotNull { (c, items) -> c?.let { ChannelMatcher.cleanLabel(it) }?.takeIf { it.isNotBlank() }?.let { it to items } }
+            .filter { (label, items) -> items.size >= 4 && shownLabels.add(label.lowercase()) }
+            .sortedByDescending { it.second.size }
+            .take(4)
+            .forEach { (label, items) -> rows.add(KidsRow(prefix + label, label, items.take(20))) }
+    }
+    categoryRows(cat.series.groupBy({ it.category }, { KidsItem.Show(it) }), "cs-")
+    categoryRows(cat.movies.groupBy({ it.category }, { KidsItem.Film(it) }), "cm-")
+    if (cat.series.size > 16) rows.add(KidsRow("more-shows", "More shows", cat.series.drop(16).take(20).map { KidsItem.Show(it) }))
+    if (cat.movies.size > 16) rows.add(KidsRow("more-films", "More films", cat.movies.drop(16).take(20).map { KidsItem.Film(it) }))
+    return rows
 }
 
 /** A show: big title, chunky season pills, then episode tiles. */
@@ -500,9 +586,9 @@ fun KidsSeriesScreen(nav: Navigator, key: String) {
 @Composable
 private fun KidsEpisodeTile(ep: Episode, p: WatchProgress?, fallback: String?, focusRequester: FocusRequester?, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.07f else 1f, Bouncy, label = "ep")
+    val scale by animateFloatAsState(if (focused) 1.07f else 1f, KidsBouncy, label = "ep")
     val shape = RoundedCornerShape(24.dp)
-    val colour = TileColours[ep.episode % TileColours.size]
+    val colour = KidsTileColours[ep.episode % KidsTileColours.size]
     Column(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
         FocusCard(
             onClick = onClick, corner = 24.dp, style = FocusStyle.Lift, focusedScale = 1f, tint = colour,
@@ -519,7 +605,7 @@ private fun KidsEpisodeTile(ep: Episode, p: WatchProgress?, fallback: String?, f
                 ) { KidsText("${ep.episode}", 20.sp, color = Color.White) }
                 if (focused) {
                     Box(Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Color(0xE6FFFFFF)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Navy, modifier = Modifier.size(42.dp))
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = KidsNavy, modifier = Modifier.size(42.dp))
                     }
                 }
                 if (p != null && !p.watched && p.fraction > 0.02f) {

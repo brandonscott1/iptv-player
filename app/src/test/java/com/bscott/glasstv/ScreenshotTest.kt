@@ -462,4 +462,27 @@ class ScreenshotTest {
         Thread.sleep(300)
         shot("22-collection") { com.bscott.glasstv.ui.CollectionScreen(nav(Route.Collection(1)), 1) }
     }
+
+    @Test fun s23_kidsPlayer() {
+        useKidsProfile()
+        shot("23-kids-player") {
+            com.bscott.glasstv.ui.VodPlayerScreen(
+                nav(Route.Play(com.bscott.glasstv.ui.PlayRequest("s:caminandes:1:2", "episode", "Caminandes", "S1 E2 · Gran Dillama", wide("caminandes", "cw0", 2), emptyList(), "s:caminandes", 1, 2, 40_000))),
+                com.bscott.glasstv.ui.PlayRequest("s:caminandes:1:2", "episode", "Caminandes", "S1 E2 · Gran Dillama", wide("caminandes", "cw0", 2), emptyList(), "s:caminandes", 1, 2, 40_000),
+            )
+        }
+    }
+
+    @Test fun s24_kidsUpNext() {
+        useKidsProfile()
+        shot("24-kids-up-next") {
+            Box(Modifier.fillMaxSize()) {
+                coil.compose.AsyncImage(model = wide("caminandes", "lighthouse"), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                val c = GlassApp.repo.catalogue.value
+                val picks = listOf(com.bscott.glasstv.ui.KidsPick("next", wide("caminandes", "ep1", 2), null, "Llamigos", "Next episode · 3") {}) +
+                    c.movies.take(4).map { m -> com.bscott.glasstv.ui.KidsPick(m.key, m.backdrop, null, m.name, m.year) {} }
+                com.bscott.glasstv.ui.KidsUpNext("Up next", picks, 7, androidx.compose.ui.focus.FocusRequester(), {})
+            }
+        }
+    }
 }
