@@ -88,6 +88,7 @@ data class PosterEntry(
 const val DISCOVER = "Discover"
 const val MY_LIST = "My List"
 const val COLLECTIONS = "Collections"
+const val GENRES = "Genres"
 
 /** Grid entries plus a per-category index, built off the main thread. */
 class PosterData(val all: List<PosterEntry>, val byCategory: Map<String?, List<PosterEntry>>) {
@@ -117,11 +118,11 @@ fun PosterGridScreen(
     if (category == DISCOVER && rows.isEmpty() && !loading) category = "All"
     if (category == MY_LIST && myListKeys.isEmpty()) category = "All"
     if (category == COLLECTIONS && collections.isEmpty() && !loading) category = "All"
-    if (category != "All" && category != DISCOVER && category != MY_LIST && category != COLLECTIONS && categories.isNotEmpty() && category !in categories) category = "All"
+    if (category != "All" && category != DISCOVER && category != MY_LIST && category != COLLECTIONS && category != GENRES && categories.isNotEmpty() && category !in categories) category = "All"
     val shown = remember(entries, category) {
         when (category) {
             "All" -> entries
-            DISCOVER, COLLECTIONS -> emptyList()
+            DISCOVER, COLLECTIONS, GENRES -> emptyList()
             MY_LIST -> { val byKey = entries.associateBy { it.key }; myListKeys.mapNotNull { byKey[it] } }
             else -> byCategory[category].orEmpty()
         }
@@ -129,12 +130,14 @@ fun PosterGridScreen(
     val gridState = rememberLazyGridState()
     val discoverState = rememberLazyListState()
     val collectionsState = rememberLazyGridState()
+    val genresState = rememberLazyGridState()
     val restoreFr = remember { FocusRequester() }
     val chipFr = remember { FocusRequester() }
     var chipsFocused by remember { mutableStateOf(false) }
     // Back from anywhere down the grid/rows: back to the top and onto the category chips.
     BackToTop(enabled = !chipsFocused) {
-        if (category == DISCOVER) discoverState.scrollToItem(0) else if (category == COLLECTIONS) collectionsState.scrollToItem(0) else gridState.scrollToItem(0)
+        if (category == DISCOVER) discoverState.scrollToItem(0) else if (category == COLLECTIONS) collectionsState.scrollToItem(0)
+        else if (category == GENRES) genresState.scrollToItem(0) else gridState.scrollToItem(0)
         lastIndex = 0
         withFrameNanos { }
         requestFocusSafely(chipFr)
@@ -153,14 +156,19 @@ fun PosterGridScreen(
         Spacer(Modifier.height(4.dp))
         val chips = (if (rows.isNotEmpty()) listOf(DISCOVER) else emptyList()) + (if (myListKeys.isNotEmpty()) listOf(MY_LIST) else emptyList()) +
             (if (collections.isNotEmpty()) listOf(COLLECTIONS) else emptyList()) +
-            "All" + categories.filter { it != "All" && it != DISCOVER && it != MY_LIST && it != COLLECTIONS }
+            listOf(GENRES) +
+            "All" + categories.filter { it != "All" && it != DISCOVER && it != MY_LIST && it != COLLECTIONS && it != GENRES }
         CategoryChips(
             chips, category,
-            onLongPress = { if (it != "All" && it != DISCOVER && it != MY_LIST && it != COLLECTIONS) hideAsk = it },
+            onLongPress = { if (it != "All" && it != DISCOVER && it != MY_LIST && it != COLLECTIONS && it != GENRES) hideAsk = it },
             selectedFocus = chipFr, onFocusedChange = { chipsFocused = it },
         ) { category = it; lastIndex = 0 }
         if (category == DISCOVER) {
             DiscoverRows(rows, discoverState) { onOpenKey(it) }
+            return@Column
+        }
+        if (category == GENRES) {
+            GenresGrid(tv = tab == Tab.Series, state = genresState, nav = nav)
             return@Column
         }
         if (category == COLLECTIONS) {

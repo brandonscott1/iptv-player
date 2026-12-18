@@ -56,6 +56,7 @@ sealed interface Route {
     data object KidsHome : Route
     data class KidsSeries(val key: String) : Route
     data class Collection(val id: Int) : Route
+    data class Genre(val tv: Boolean, val id: Int) : Route
     data class ProfileEdit(val id: String?) : Route
 }
 
@@ -180,6 +181,7 @@ fun GlassTvApp() {
                         Route.KidsHome -> KidsHomeScreen(nav)
                         is Route.KidsSeries -> KidsSeriesScreen(nav, route.key)
                         is Route.Collection -> CollectionScreen(nav, route.id)
+                        is Route.Genre -> GenreScreen(nav, route.tv, route.id)
                         is Route.ProfileEdit -> ProfileEditScreen(nav, route.id)
                     }
                 }

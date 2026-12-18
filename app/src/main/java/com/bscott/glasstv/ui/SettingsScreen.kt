@@ -314,7 +314,7 @@ fun SettingsScreen(nav: Navigator) {
             var bg by remember { mutableStateOf(repo.store.backgroundChecks) }
             FieldRow(
                 "Background TMDB checks",
-                if (bg) "On · checks every title for the kids profile and film collections (restart Halo to apply)"
+                if (bg) "On · looks up every title on TMDB for genres, collections and the kids profile (restart Halo to apply)"
                 else "Off · kids profile uses children's categories; collections as last saved",
             ) { bg = !bg; repo.store.backgroundChecks = bg }
         }

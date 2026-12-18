@@ -246,8 +246,9 @@ class Repository(private val context: Context) {
             _catalogue.map { it.movies to it.series }.distinctUntilChanged { a, b -> a.first === b.first && a.second === b.second },
             store.profiles.map { list -> list.any { it.kids } }.distinctUntilChanged(),
         ) { lists, anyKids -> lists to anyKids }
-            .collectLatest { (lists, anyKids) ->
-                if (!anyKids || (lists.first.isEmpty() && lists.second.isEmpty())) { _kidsCheck.value = null; return@collectLatest }
+            .collectLatest { (lists, _) ->
+                // Runs for every library now (genres, collections, ratings), kids profile or not.
+                if (lists.first.isEmpty() && lists.second.isEmpty()) { _kidsCheck.value = null; return@collectLatest }
                 kotlinx.coroutines.delay(1_500)
                 runCatching { buildKids(_catalogue.value) }
                     .onFailure { if (it !is kotlinx.coroutines.CancellationException) Diag.log("Kids", "Kids check stopped: ${it.message}") }
@@ -327,6 +328,7 @@ class Repository(private val context: Context) {
         // Then every other title, children's categories first. Unknowns are retried after 30 days.
         fun needsCheck(key: String): Boolean {
             val v = verdicts[key] ?: return true
+            if (v.count { it == '|' } < 5) return true // from before genres were saved: look again (usually from cache)
             if (v.firstOrNull() != 'u') return false
             val checked = v.split('|').getOrNull(1)?.toIntOrNull() ?: 0
             return day - checked > 30
@@ -353,7 +355,7 @@ class Repository(private val context: Context) {
                 // No rating anywhere: allowed only if the provider files it as children's AND TMDB calls it Family/Kids.
                 null -> if (kidsCat && f.familyGenre) 'y' else 'u'
             }
-            verdicts[key] = "$v|$day|${"%.1f".format(java.util.Locale.US, f.popularity)}|${f.collection?.id ?: -1}|${f.rating.orEmpty()}"
+            verdicts[key] = "$v|$day|${"%.1f".format(java.util.Locale.US, f.popularity)}|${f.collection?.id ?: -1}|${f.rating.orEmpty()}|${f.genres.joinToString(",")}"
         }
         try {
             val work: List<suspend () -> Unit> =
@@ -390,6 +392,48 @@ class Repository(private val context: Context) {
         }
         // Every film now has its collection on record: rebuild collections from it.
         if (completed) runCatching { buildCollections(cat, force = true) }
+    }
+
+    // ---------------------------------------------------------------- genres
+
+    /** TMDB genre ids of a title: from the library check, else the provider's own genre text. */
+    private fun genresOf(key: String, tv: Boolean, providerGenre: String?): Set<Int> {
+        verdicts[key]?.split('|')?.getOrNull(5)?.takeIf { it.isNotBlank() }?.let { g ->
+            return g.split(',').mapNotNullTo(HashSet()) { it.toIntOrNull() }
+        }
+        return providerGenreIds(tv, providerGenre)
+    }
+
+    /** How many titles this profile can see in each genre (for the genre tiles). */
+    suspend fun genreCounts(tv: Boolean, cat: Catalogue): Map<Int, Int> = withContext(Dispatchers.Default) {
+        loadVerdicts()
+        val counts = HashMap<Int, Int>()
+        if (tv) cat.series.forEach { s -> genresOf(s.key, true, s.genre).forEach { counts[it] = (counts[it] ?: 0) + 1 } }
+        else cat.movies.forEach { m -> genresOf(m.key, false, null).forEach { counts[it] = (counts[it] ?: 0) + 1 } }
+        counts
+    }
+
+    /**
+     * Everything this profile can see in a genre, most popular first: TMDB's most popular titles in
+     * that genre that you have, then every other title the library check (or provider) puts in it.
+     */
+    suspend fun genreTitles(tv: Boolean, genreId: Int, cat: Catalogue): List<String> = withContext(Dispatchers.Default) {
+        loadVerdicts()
+        val score = LinkedHashMap<String, Double>()
+        if (tv) cat.series.forEach { s -> if (genreId in genresOf(s.key, true, s.genre)) score[s.key] = popularityOf(s.key) }
+        else cat.movies.forEach { m -> if (genreId in genresOf(m.key, false, null)) score[m.key] = popularityOf(m.key) }
+        val client = tmdbClient()
+        if (client != null && !com.bscott.glasstv.PreviewMode.enabled) {
+            val matcher = matcherOf(cat)
+            val popular = withContext(Dispatchers.IO) {
+                runCatching { client.discover(tv, mapOf("with_genres" to "$genreId", "sort_by" to "popularity.desc", "vote_count.gte" to "20"), 5) }.getOrDefault(emptyList())
+            }
+            popular.forEachIndexed { i, t ->
+                val key = if (tv) matcher.series(t)?.key else matcher.movie(t)?.key
+                if (key != null) score[key] = maxOf(score[key] ?: 0.0, 100_000.0 - i)
+            }
+        }
+        score.entries.sortedByDescending { it.value }.map { it.key }
     }
 
     // ---------------------------------------------------------------- age ratings
@@ -565,9 +609,21 @@ class Repository(private val context: Context) {
                 val c = Catalogue(
                     channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
                     // Saved names from older versions are tidied here too (no wait for a refresh).
-                    movies = snap.movies.map { m -> ChannelMatcher.displayTitle(m.name).let { n -> if (n != m.name) m.copy(name = n) else m } },
+                    movies = snap.movies.map { m ->
+                        val n = ChannelMatcher.displayTitle(m.name)
+                        val sorted = if (m.sources.size > 1) m.sources.sortedWith(versionOrder) else m.sources
+                        if (n != m.name || sorted != m.sources) m.copy(name = n, sources = sorted) else m
+                    },
                     movieCategories = snap.movieCategories,
-                    series = snap.series.map { s -> ChannelMatcher.displayTitle(s.name).let { n -> if (n != s.name) s.copy(name = n) else s } },
+                    series = snap.series.map { s ->
+                        val n = ChannelMatcher.displayTitle(s.name)
+                        val v = if (s.versions.size > 1) s.versions.sortedWith(compareBy({ langRank(it.category) }, { -qualityRank(listOfNotNull(it.label, it.category).joinToString(" ")) })) else s.versions
+                        when {
+                            v !== s.versions && v != s.versions -> s.copy(name = n, versions = v, providerId = v.first().providerId, seriesId = v.first().seriesId, category = v.first().category)
+                            n != s.name -> s.copy(name = n)
+                            else -> s
+                        }
+                    },
                     seriesCategories = snap.seriesCategories,
                     epg = snap.epg, accounts = snap.accounts,
                 )
@@ -749,21 +805,31 @@ class Repository(private val context: Context) {
         }
         return map.values.map { s ->
             if (s.versions.size <= 1) s else {
-                val v = s.versions.sortedWith(compareBy({ langRank(it.category) }, { -qualityRank(it.label) }))
+                val v = s.versions.sortedWith(compareBy({ langRank(it.category) }, { -qualityRank(listOfNotNull(it.label, it.category).joinToString(" ")) }))
                 s.copy(versions = v, providerId = v.first().providerId, seriesId = v.first().seriesId, category = v.first().category)
             }
         }.sortedByDescending { it.added }
     }
 
+    /** English and untagged versions are equal; only another language goes behind. */
     private fun langRank(category: String?): Int {
         val l = Languages.detect(category)
-        return if (l in Languages.ENGLISH) 0 else if (l == Languages.NONE) 1 else 2
+        return if (l in Languages.ENGLISH || l == Languages.NONE) 0 else 1
     }
+
+    /** 4K/UHD/2160p > FHD/1080p > HD/720p > anything else (from the version label and category). */
     private fun qualityRank(label: String?): Int {
         val l = label.orEmpty().lowercase()
-        return when { "4k" in l || "uhd" in l -> 3; "fhd" in l || "1080" in l -> 2; "hd" in l -> 1; else -> 0 }
+        return when {
+            QUALITY_4K.containsMatchIn(l) -> 3
+            QUALITY_FHD.containsMatchIn(l) -> 2
+            QUALITY_HD.containsMatchIn(l) -> 1
+            else -> 0
+        }
     }
-    private val versionOrder = compareBy<StreamSource>({ langRank(it.category) }, { -qualityRank(it.label) })
+
+    /** Best quality first (in your language), so Play starts the highest-quality version. */
+    private val versionOrder = compareBy<StreamSource>({ langRank(it.category) }, { -qualityRank(listOfNotNull(it.label, it.category).joinToString(" ")) })
 
     private suspend fun loadEpg(providers: List<ProviderConfig>, channels: List<Channel>, force: Boolean) {
         val now = System.currentTimeMillis()
@@ -1440,4 +1506,50 @@ private val ADULT = Regex("(?i)adult|xxx|18\\+|porn|after ?dark|playboy|hustler|
 internal fun isKidsChannel(ch: Channel): Boolean {
     val text = ch.name + " " + (ch.group ?: "")
     return KIDS_CHANNEL.containsMatchIn(text) && !ADULT.containsMatchIn(text)
+}
+
+private val QUALITY_4K = Regex("(?<![a-z0-9])(4k|uhd|2160p?|dolby ?vision|hdr10\\+?|hdr)(?![a-z0-9])")
+private val QUALITY_FHD = Regex("(?<![a-z0-9])(fhd|1080p?|full ?hd)(?![a-z0-9])")
+private val QUALITY_HD = Regex("(?<![a-z0-9])(hd|720p?)(?![a-z0-9])")
+
+/** TMDB's genres, in the order the genre tiles show them. */
+val MOVIE_GENRES: List<Pair<Int, String>> = listOf(
+    28 to "Action", 12 to "Adventure", 16 to "Animation", 35 to "Comedy", 80 to "Crime", 99 to "Documentary",
+    18 to "Drama", 10751 to "Family", 14 to "Fantasy", 36 to "History", 27 to "Horror", 10402 to "Music",
+    9648 to "Mystery", 10749 to "Romance", 878 to "Science Fiction", 53 to "Thriller", 10752 to "War", 37 to "Western",
+)
+val TV_GENRES: List<Pair<Int, String>> = listOf(
+    10759 to "Action & Adventure", 16 to "Animation", 35 to "Comedy", 80 to "Crime", 99 to "Documentary", 18 to "Drama",
+    10751 to "Family", 10762 to "Kids", 9648 to "Mystery", 10764 to "Reality", 10765 to "Sci-Fi & Fantasy",
+    10766 to "Soap", 10768 to "War & Politics", 37 to "Western",
+)
+
+/** Provider genre text ("Drama, Crime", "Sci-Fi & Fantasy") → TMDB genre ids. */
+internal fun providerGenreIds(tv: Boolean, text: String?): Set<Int> {
+    if (text.isNullOrBlank()) return emptySet()
+    val t = text.lowercase()
+    val out = HashSet<Int>()
+    fun has(vararg words: String) = words.any { w -> Regex("(?<![a-z])" + Regex.escape(w) + "(?![a-z])").containsMatchIn(t) }
+    if (has("action")) out.add(if (tv) 10759 else 28)
+    if (has("adventure")) out.add(if (tv) 10759 else 12)
+    if (has("animation", "animated", "anime", "cartoon")) out.add(16)
+    if (has("comedy")) out.add(35)
+    if (has("crime")) out.add(80)
+    if (has("documentary", "docu")) out.add(99)
+    if (has("drama")) out.add(18)
+    if (has("family")) out.add(10751)
+    if (has("fantasy")) out.add(if (tv) 10765 else 14)
+    if (has("sci-fi", "science fiction", "scifi", "sci fi")) out.add(if (tv) 10765 else 878)
+    if (has("history", "historical")) out.add(if (tv) 18 else 36)
+    if (has("horror")) out.add(if (tv) 9648 else 27)
+    if (has("music", "musical")) out.add(if (tv) 18 else 10402)
+    if (has("mystery")) out.add(9648)
+    if (has("romance", "romantic")) out.add(if (tv) 18 else 10749)
+    if (has("thriller", "suspense")) out.add(if (tv) 9648 else 53)
+    if (has("war", "politics")) out.add(if (tv) 10768 else 10752)
+    if (has("western")) out.add(37)
+    if (tv && has("kids", "children")) out.add(10762)
+    if (tv && has("reality")) out.add(10764)
+    if (tv && has("soap")) out.add(10766)
+    return out
 }

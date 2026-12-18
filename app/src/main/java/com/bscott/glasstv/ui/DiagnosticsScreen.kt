@@ -73,8 +73,8 @@ fun DiagnosticsScreen(nav: Navigator) {
             Line("Series", "${cat.series.size}")
             kidsCheck?.let { (done, total, safe) ->
                 Line(
-                    "Kids check",
-                    if (done >= total) "Done · $safe of $total titles are kid-safe"
+                    "Library check",
+                    if (done >= total) "Done · $total titles checked (genres, ratings, collections) · $safe kid-safe"
                     else "Checking on TMDB… $done of $total titles · $safe kid-safe so far",
                 )
             }

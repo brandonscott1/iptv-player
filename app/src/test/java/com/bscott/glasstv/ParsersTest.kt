@@ -270,4 +270,12 @@ class ParsersTest {
         assertEquals("Now You See Me", d("Now You See Me (2013)"))
         assertEquals("Sky High", d("Sky High (2005)"))
     }
+
+    @Test
+    fun providerGenres() {
+        assertEquals(setOf(18, 80), com.bscott.glasstv.data.providerGenreIds(true, "Drama, Crime"))
+        assertEquals(setOf(10765), com.bscott.glasstv.data.providerGenreIds(true, "Sci-Fi & Fantasy"))
+        assertEquals(setOf(28, 12, 878), com.bscott.glasstv.data.providerGenreIds(false, "Action / Adventure / Science Fiction"))
+        assertEquals(emptySet<Int>(), com.bscott.glasstv.data.providerGenreIds(false, null))
+    }
 }
