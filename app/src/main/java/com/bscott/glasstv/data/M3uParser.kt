@@ -88,7 +88,7 @@ object M3uParser {
                                 VodItem(
                                     key = ChannelMatcher.vodKey(ChannelMatcher.cleanVodTitle(title), year),
                                     providerId = cfg.id,
-                                    name = ChannelMatcher.cleanVodTitle(title.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()),
+                                    name = ChannelMatcher.displayTitle(title),
                                     poster = logo,
                                     category = group,
                                     rating = null,
@@ -125,7 +125,7 @@ object M3uParser {
             SeriesItem(
                 key = "s:$showKey",
                 providerId = cfg.id,
-                name = ChannelMatcher.cleanVodTitle(showNames[showKey] ?: showKey),
+                name = ChannelMatcher.displayTitle(showNames[showKey] ?: showKey),
                 cover = eps.firstNotNullOfOrNull { it.second["logo"]?.ifBlank { null } },
                 backdrop = null,
                 plot = null,

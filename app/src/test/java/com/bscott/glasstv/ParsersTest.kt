@@ -253,4 +253,21 @@ class ParsersTest {
         val forced = com.bscott.glasstv.data.OnlineSub("u", "en", "Film.2010.1080p.FORCED", null, false, 0)
         assertEquals(true, forced.forced)
     }
+
+    @Test
+    fun displayTitles() {
+        val d = ChannelMatcher::displayTitle
+        assertEquals("Tulsa King", d("P+ - Tulsa King (2022) (US)"))
+        assertEquals("Andor", d("D+ | Andor [2022]"))
+        assertEquals("Severance", d("ATV+ - Severance (2022)"))
+        assertEquals("Wednesday", d("NF: Wednesday"))
+        assertEquals("Reacher", d("AMZ - Reacher (US)"))
+        assertEquals("Tulsa King", d("EN - P+ - Tulsa King"))
+        assertEquals("1917", d("1917 (2019)"))
+        assertEquals("Dune: Part Two", d("EN - Dune: Part Two (2024) [4K]"))
+        assertEquals("NCIS", d("NCIS"))
+        assertEquals("Mission: Impossible", d("Mission: Impossible (1996)"))
+        assertEquals("Now You See Me", d("Now You See Me (2013)"))
+        assertEquals("Sky High", d("Sky High (2005)"))
+    }
 }

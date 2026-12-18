@@ -52,6 +52,34 @@ object ChannelMatcher {
         return s.trim().ifEmpty { name.trim() }
     }
 
+    // Streaming-service tags providers put in front of titles: "P+ - Tulsa King", "D+ | Andor",
+    // "NF: Wednesday", "AMZ - Reacher", "ATV+ - Severance".
+    private const val SERVICE = "(?:[a-z]{1,4}\\+|nf|nflx|netflix|amz|amzn|amazon|prime|hbo|hbomax|max|atv|apple|appletv|dsnp|disney|pmtp|paramount|pcok|peacock|hulu|sky|now|bbc|itv|c4|ch4|stan|starz|showtime|sho|crav|britbox|mubi|bet\\+)"
+    private val servicePrefix = Regex("^\\s*(?:\\[$SERVICE]|\\($SERVICE\\)|$SERVICE(?:\\s*[-:|▸•]\\s+|\\s+[-:|▸•]\\s*))\\s*", RegexOption.IGNORE_CASE)
+    private val trailingYear = Regex("\\s*[\\(\\[]\\s*(?:19|20)\\d{2}\\s*[\\)\\]]\\s*$")
+    private val trailingTag = Regex("\\s*[\\(\\[]\\s*(?:us|usa|uk|gb|au|ca|ie|nz|en|eng|multi|sub|subs|dub|4k|uhd|fhd|hd|sd)\\s*[\\)\\]]\\s*$", RegexOption.IGNORE_CASE)
+    private val trailingDashYear = Regex("\\s+-\\s*(?:19|20)\\d{2}\\s*$")
+
+    /**
+     * The title as people expect to read it: no language/region or streaming-service tag in front,
+     * and no "(2022)", "(US)", "[4K]" on the end. "P+ - Tulsa King (2022) (US)" → "Tulsa King".
+     * (Keys still use [cleanVodTitle], so progress and lists keep working.)
+     */
+    fun displayTitle(name: String): String {
+        var s = name.trim()
+        repeat(3) {
+            s = vodPrefix.replace(s, "")
+            s = servicePrefix.replace(s, "")
+        }
+        repeat(4) {
+            s = trailingTag.replace(s, "")
+            s = trailingYear.replace(s, "")
+            s = trailingDashYear.replace(s, "")
+        }
+        s = s.trim().trimEnd('-', '|', ':', '•').trim()
+        return s.ifEmpty { name.trim() }
+    }
+
     /** Removes provider prefixes like "UK: " so names look clean on screen. */
     fun displayName(name: String): String {
         var s = cleanLabel(name)

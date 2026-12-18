@@ -564,8 +564,11 @@ class Repository(private val context: Context) {
             if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
                 val c = Catalogue(
                     channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
-                    movies = snap.movies, movieCategories = snap.movieCategories,
-                    series = snap.series, seriesCategories = snap.seriesCategories,
+                    // Saved names from older versions are tidied here too (no wait for a refresh).
+                    movies = snap.movies.map { m -> ChannelMatcher.displayTitle(m.name).let { n -> if (n != m.name) m.copy(name = n) else m } },
+                    movieCategories = snap.movieCategories,
+                    series = snap.series.map { s -> ChannelMatcher.displayTitle(s.name).let { n -> if (n != s.name) s.copy(name = n) else s } },
+                    seriesCategories = snap.seriesCategories,
                     epg = snap.epg, accounts = snap.accounts,
                 )
                 _catalogue.value = c

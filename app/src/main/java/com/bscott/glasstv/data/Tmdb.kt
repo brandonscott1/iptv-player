@@ -435,7 +435,7 @@ class TmdbClient(private val key: String, private val cache: DiskCache) {
 
         /** Provider names like "EN - The Batman (2022) [4K]" → "The Batman". */
         fun cleanTitle(name: String): String {
-            var s = name.trim()
+            var s = ChannelMatcher.displayTitle(name)
             repeat(2) { s = prefixRe.replace(s, "") }
             s = episodeRe.replace(s, "")
             s = bracketRe.replace(s, " ")
