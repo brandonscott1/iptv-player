@@ -230,7 +230,7 @@ class Repository(private val context: Context) {
     private fun verdictOf(key: String): Char? = verdicts[key]?.firstOrNull()
     private fun popularityOf(key: String): Double = verdicts[key]?.split('|')?.getOrNull(2)?.toDoubleOrNull() ?: 0.0
     /** The film's collection id from its verdict: null = not checked, -1 = none. */
-    private fun collectionOf(key: String): Int? = verdicts[key]?.split('|')?.getOrNull(3)?.toIntOrNull()
+    private fun verdictCollection(key: String): Int? = verdicts[key]?.split('|')?.getOrNull(3)?.toIntOrNull()
 
     /** Checks the library while any profile is a kids profile (and whenever the library changes). */
     private fun watchKids() = scope.launch {
@@ -335,7 +335,7 @@ class Repository(private val context: Context) {
                 }
                 _kidsCheck.value = Triple(done, total, safe)
                 // ~10 requests a second at most; gentler while something is playing.
-                val playing = GlassApp.playback.session.value?.status == com.bscott.glasstv.player.PlayerController.Status.PLAYING
+                val playing = com.bscott.glasstv.GlassApp.playback.session.value?.status == com.bscott.glasstv.player.PlayerController.Status.PLAYING
                 kotlinx.coroutines.delay(if (backoff > 0) backoff.also { backoff = 0 } else if (playing) 1_500 else 500)
             }
             completed = true
@@ -394,8 +394,8 @@ class Repository(private val context: Context) {
         val ids = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
         // Films the kids check has already looked at carry their collection; only the rest need a request.
         loadVerdicts()
-        cat.movies.forEach { m -> collectionOf(m.key)?.takeIf { it > 0 }?.let(ids::add) }
-        for (chunk in (if (kidsChecking) emptyList() else films.filter { collectionOf(it.first.key) == null }).chunked(6)) {
+        cat.movies.forEach { m -> verdictCollection(m.key)?.takeIf { it > 0 }?.let(ids::add) }
+        for (chunk in (if (kidsChecking) emptyList() else films.filter { verdictCollection(it.first.key) == null }).chunked(6)) {
             kotlinx.coroutines.coroutineScope {
                 chunk.map { (_, id) -> async { runCatching { client.movieCollection(id) }.getOrNull()?.let { ids.add(it.id) } } }.forEach { it.await() }
             }
