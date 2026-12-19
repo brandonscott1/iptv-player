@@ -661,7 +661,7 @@ class Repository(private val context: Context) {
             if (freed > 1_000_000) Diag.log("Storage", "Cleared ${freed / 1_000_000} MB of old cached data")
         }
         loadJob?.cancel()
-        loadJob = scope.launch {
+        loadJob = scope.launch { guarded {
             val snap = readSnapshot()
             if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
                 // Names/versions in the saved library are tidied once per saved copy (and again only
@@ -715,7 +715,7 @@ class Repository(private val context: Context) {
                 startTmdbRows()
                 load(force = false)
             }
-        }
+        } }
     }
 
     private var startupLogged = false
@@ -728,10 +728,32 @@ class Repository(private val context: Context) {
         Diag.log("Start-up", "Library ready %.1fs after launch (%,d channels, %,d films, %,d series)".format(ms / 1000.0, c.channels.size, c.movies.size, c.series.size))
     }
 
+    /**
+     * Loading the library must never fail silently: whatever goes wrong is shown on Home (with a
+     * hint to use Reload) and logged in Diagnostics, instead of leaving an empty screen.
+     */
+    private suspend fun guarded(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            val what = "${t.javaClass.simpleName}${t.message?.let { ": " + it.take(140) }.orEmpty()}"
+            val where = t.stackTrace.firstOrNull { it.className.startsWith("com.bscott") }?.let { " · ${it.fileName}:${it.lineNumber}" }.orEmpty()
+            Log.e(TAG, "Library load failed", t)
+            Diag.recordProblem("Library didn't load · ${Diag.redact(what)}$where")
+            Diag.log("Library", "Load failed: ${Diag.redact(what)}$where")
+            _catalogue.update {
+                it.copy(loading = false, status = if (it.channels.isEmpty() && it.movies.isEmpty()) "Couldn't load your library" else it.status,
+                    errors = it.errors + "Couldn't load: ${Diag.redact(what)}$where · Settings → Reload to try again")
+            }
+        }
+    }
+
     private fun readSnapshot(): Snapshot? = try {
         if (!snapshotFile.exists()) null
         else java.io.DataInputStream(java.io.BufferedInputStream(snapshotFile.inputStream(), 256 * 1024)).use { SnapshotCodec.read(it) }
-    } catch (e: Exception) {
+    } catch (e: Throwable) { // includes running out of memory on a huge saved copy
         Log.w(TAG, "Saved library unreadable, reloading", e)
         Diag.log("Library", "Saved library unreadable, reloading (${e.message})")
         snapshotFile.delete()
@@ -764,7 +786,7 @@ class Repository(private val context: Context) {
 
     fun refresh(force: Boolean = false) {
         loadJob?.cancel()
-        loadJob = scope.launch { load(force) }
+        loadJob = scope.launch { guarded { load(force) } }
     }
 
     /** Checks a provider can be reached before saving it. Returns an error message or null. */

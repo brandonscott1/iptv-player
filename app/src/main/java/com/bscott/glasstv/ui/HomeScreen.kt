@@ -202,6 +202,7 @@ fun HomeScreen(nav: Navigator) {
                     index = heroIndex,
                     loading = cat.loading,
                     status = cat.status,
+                    problem = cat.errors.firstOrNull(),
                     primaryFr = primaryFr,
                     onNext = { if (heroes.isNotEmpty()) heroIndex = (heroIndex + 1) % heroes.size },
                 )
@@ -384,6 +385,7 @@ private fun HeroBlock(
     index: Int,
     loading: Boolean,
     status: String,
+    problem: String?,
     primaryFr: FocusRequester,
     onNext: () -> Unit,
 ) {
@@ -393,6 +395,12 @@ private fun HeroBlock(
         Spacer(Modifier.weight(1f))
         if (hero == null) {
             T(if (loading) "Loading your library…" else status.ifBlank { "Welcome to Halo" }, size = 40.sp, weight = FontWeight.Bold)
+            // What it's doing (or what went wrong), so a long wait is never a blank mystery.
+            val detail = problem ?: status.takeIf { loading && it.isNotBlank() }
+            detail?.let {
+                Spacer(Modifier.height(8.dp))
+                T(it, size = 15.sp, color = if (problem != null) Color(0xFFFFB4A8) else G.TextDim, maxLines = 3, modifier = Modifier.widthIn(max = 900.dp))
+            }
             return@Column
         }
         TitleOrLogo(hero.title, hero.logo)
