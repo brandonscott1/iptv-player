@@ -90,6 +90,8 @@ jobs:
           mkdir -p /tmp/shots
           cp app/build/outputs/roborazzi/*.png /tmp/shots/ 2>/dev/null || echo "no screenshots"
           mkdir -p /tmp/shots/art && cp app/src/test/resources/art/real/* /tmp/shots/art/ 2>/dev/null || true
+          cp app/build/reports/lint-results-debug.txt /tmp/shots/lint.txt 2>/dev/null || true
+          cp app/build/reports/lint-results-debug.xml /tmp/shots/lint.xml 2>/dev/null || true
           cd /tmp/shots
           echo "Build ${{ github.run_number }} from ${{ github.sha }} (screenshots step: ${{ steps.shots.outcome }})" > README.md
           git init -q -b screenshots
