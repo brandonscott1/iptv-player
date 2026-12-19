@@ -476,16 +476,22 @@ class Store(private val context: Context) {
         map[p.key] = p
         val trimmed = map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.key }
         _progress.value = trimmed
-        val arr = JSONArray()
-        trimmed.values.forEach { w ->
-            arr.put(JSONObject().apply {
-                put("key", w.key); put("kind", w.kind); put("title", w.title); put("subtitle", w.subtitle)
-                put("image", w.image ?: ""); put("pos", w.positionMs); put("dur", w.durationMs)
-                put("at", w.updatedAt); put("ref", w.refKey); put("s", w.season); put("e", w.episode)
-            })
+        // Called every 15s during playback: build the JSON off the main thread, in order.
+        val target = prefs
+        diskWriter.execute {
+            val arr = JSONArray()
+            trimmed.values.forEach { w ->
+                arr.put(JSONObject().apply {
+                    put("key", w.key); put("kind", w.kind); put("title", w.title); put("subtitle", w.subtitle)
+                    put("image", w.image ?: ""); put("pos", w.positionMs); put("dur", w.durationMs)
+                    put("at", w.updatedAt); put("ref", w.refKey); put("s", w.season); put("e", w.episode)
+                })
+            }
+            target.edit().putString("progress", arr.toString()).apply()
         }
-        prefs.edit().putString("progress", arr.toString()).apply()
     }
+
+    private val diskWriter = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "halo-store").apply { isDaemon = true } }
 
     private fun readProgress(): Map<String, WatchProgress> {
         val raw = prefs.getString("progress", null) ?: return emptyMap()
