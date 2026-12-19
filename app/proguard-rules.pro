@@ -1,6 +1,7 @@
-# The saved library (library-v1.bin) uses Java serialization: keep the data classes'
-# names and fields stable across builds so a new version can still read it.
--keep class com.bscott.glasstv.data.** { *; }
+# The saved library is written by SnapshotCodec field by field (no Java serialization or
+# reflection), so the data layer no longer needs to be kept whole: R8 may now optimise it.
+# Class names are kept (not members) so crash/freeze reports in Diagnostics stay readable.
+-keep,allowshrinking,allowoptimization class com.bscott.glasstv.** { }
 -keepclassmembers class * implements java.io.Serializable {
     static final long serialVersionUID;
     private void writeObject(java.io.ObjectOutputStream);
