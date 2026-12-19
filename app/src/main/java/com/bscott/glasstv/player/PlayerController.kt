@@ -19,6 +19,7 @@ import com.bscott.glasstv.data.DEFAULT_USER_AGENT
 import com.bscott.glasstv.data.StreamSource
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +56,7 @@ class PlayerController(context: Context) {
         val current: StreamSource? get() = sources.getOrNull(index)
     }
 
-    private val scope = MainScope()
+    private val scope = MainScope() + com.bscott.glasstv.data.Diag.coroutineHandler("Playback")
     private val extractors = DefaultExtractorsFactory()
         .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
 

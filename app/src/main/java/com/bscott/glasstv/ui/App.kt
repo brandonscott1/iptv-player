@@ -214,7 +214,12 @@ fun GlassTvApp() {
                 }
                 store.lastSeenBuild = now
                 com.bscott.glasstv.data.Updater.cleanUp(GlassApp.instance)
-                if (before == 0 || before > now) return@LaunchedEffect
+                // 0 = first run of a build with this feature: an update if the app was installed earlier.
+                val updatedOver = runCatching {
+                    val pi = GlassApp.instance.packageManager.getPackageInfo(GlassApp.instance.packageName, 0)
+                    pi.lastUpdateTime > pi.firstInstallTime + 60_000
+                }.getOrDefault(false)
+                if ((before == 0 && !updatedOver) || before > now) return@LaunchedEffect
                 val r = runCatching { com.bscott.glasstv.data.Updater.latest() }.getOrNull() ?: return@LaunchedEffect
                 if (r.build == now && r.notes.isNotBlank()) whatsNew = r.notes
             }

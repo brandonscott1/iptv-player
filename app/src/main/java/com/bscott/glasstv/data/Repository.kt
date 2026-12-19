@@ -95,7 +95,7 @@ data class Catalogue(
 class Repository(private val context: Context) {
 
     val store = Store(context)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + Diag.coroutineHandler("Library"))
     internal val cache = DiskCache(File(context.cacheDir, "http"))
 
     private val _catalogue = MutableStateFlow(Catalogue())
@@ -676,6 +676,7 @@ class Repository(private val context: Context) {
                         epg = snap.epg, accounts = snap.accounts,
                     )
                     _catalogue.value = c
+                    logStartup(c)
                     enrichInBackground(c)
                     startTmdbRows()
                     if (System.currentTimeMillis() - snap.savedAt > SNAPSHOT_REFRESH_MS) load(force = false)
@@ -703,6 +704,7 @@ class Repository(private val context: Context) {
                     epg = snap.epg, accounts = snap.accounts,
                 )
                 _catalogue.value = c
+                logStartup(c)
                 enrichInBackground(c)
                 startTmdbRows()
                 // Keep the tidied copy (same saved time, so refresh timing is unchanged).
@@ -714,6 +716,16 @@ class Repository(private val context: Context) {
                 load(force = false)
             }
         }
+    }
+
+    private var startupLogged = false
+
+    /** Diagnostics: how long from launch until the saved library was on screen. */
+    private fun logStartup(c: Catalogue) {
+        if (startupLogged) return
+        startupLogged = true
+        val ms = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
+        Diag.log("Start-up", "Library ready %.1fs after launch (%,d channels, %,d films, %,d series)".format(ms / 1000.0, c.channels.size, c.movies.size, c.series.size))
     }
 
     private fun readSnapshot(): Snapshot? = try {

@@ -71,6 +71,16 @@ object Diag {
         _version.value++
     }
 
+    /**
+     * For app-wide coroutine scopes: an unexpected error in background work is logged (and shown in
+     * Diagnostics) instead of closing Halo.
+     */
+    fun coroutineHandler(area: String) = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        val where = e.stackTrace.firstOrNull { it.className.startsWith("com.bscott") }?.let { " · ${it.fileName}:${it.lineNumber}" }.orEmpty()
+        android.util.Log.w("Halo", "$area failed", e)
+        log(area, "Background error: ${e.javaClass.simpleName}${e.message?.let { ": " + it.take(120) }.orEmpty()}$where")
+    }
+
     /** Newest first. */
     @Synchronized
     fun all(): List<Entry> = entries.reversed()
