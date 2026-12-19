@@ -69,6 +69,10 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk GlassTV-${{ github.run_number }}.apk
           cp app/build/outputs/apk/release/app-release.apk GlassTV.apk
+      - name: Check the APK
+        run: |
+          ls -l GlassTV.apk
+          if unzip -l GlassTV.apk | grep -q "assets/dexopt/baseline.prof"; then echo "Baseline profile: included"; else echo "Baseline profile: MISSING"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: GlassTV-${{ github.run_number }}
