@@ -79,6 +79,11 @@ android {
             }
         }
     }
+    lint {
+        abortOnError = false
+        textReport = true
+        xmlReport = true
+    }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }

@@ -7,6 +7,11 @@ on:
 permissions:
   contents: write
 
+# A newer push replaces a build still running for the same branch.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -68,6 +73,17 @@ jobs:
         with:
           name: GlassTV-${{ github.run_number }}
           path: GlassTV-${{ github.run_number }}.apk
+      - name: Lint (report only)
+        continue-on-error: true
+        run: ./gradlew --no-daemon lintDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: lint-${{ github.run_number }}
+          path: |
+            app/build/reports/lint-results-debug.xml
+            app/build/reports/lint-results-debug.txt
       - name: Publish screenshots to the "screenshots" branch
         if: github.ref == 'refs/heads/main' && always()
         run: |
