@@ -821,6 +821,8 @@ class Repository(private val context: Context) {
         val liveByProvider = ArrayList<Pair<ProviderConfig, List<RawChannel>>>()
         val allMovies = ArrayList<VodItem>()
         val allSeries = ArrayList<SeriesItem>()
+        var filmsFailed = false
+        var seriesFailed = false
 
         for (cfg in providers) {
             _catalogue.update { it.copy(status = "Loading ${cfg.name}…") }
@@ -835,9 +837,19 @@ class Repository(private val context: Context) {
                         }
                         liveByProvider.add(cfg to x.liveChannels(force))
                         runCatching { allMovies.addAll(x.movies(force)) }
-                            .onFailure { errors.add("${cfg.name}: films unavailable (${it.message})") }
+                            .onFailure {
+                                filmsFailed = true
+                                val why = "${it.javaClass.simpleName}${it.message?.let { m -> ": $m" }.orEmpty()}"
+                                errors.add("${cfg.name}: films unavailable ($why)")
+                                Diag.log("Library", Diag.redact("${cfg.name}: films unavailable ($why)"))
+                            }
                         runCatching { allSeries.addAll(x.series(force)) }
-                            .onFailure { errors.add("${cfg.name}: series unavailable (${it.message})") }
+                            .onFailure {
+                                seriesFailed = true
+                                val why = "${it.javaClass.simpleName}${it.message?.let { m -> ": $m" }.orEmpty()}"
+                                errors.add("${cfg.name}: series unavailable ($why)")
+                                Diag.log("Library", Diag.redact("${cfg.name}: series unavailable ($why)"))
+                            }
                     }
                     ProviderType.M3U -> {
                         val f = cache.fetch(cfg.url.trim(), cfg.userAgent, XtreamClient.CACHE_MS, force)
@@ -857,10 +869,17 @@ class Repository(private val context: Context) {
 
         val channels = withCleanLogos(ChannelMatcher.merge(liveByProvider))
         val groups = channels.mapNotNull { it.group }.distinct()
-        val movies = mergeMovies(allMovies)
-        val series = mergeSeries(allSeries)
-
         val old = _catalogue.value
+        // A refresh that couldn't fetch films/series keeps the ones you already had, instead of
+        // replacing your library with nothing (and saving that).
+        // (An empty answer counts too: providers sometimes return [] when the films server is down.)
+        val keepFilms = (filmsFailed || allMovies.isEmpty()) && old.movies.isNotEmpty()
+        val keepSeries = (seriesFailed || allSeries.isEmpty()) && old.series.isNotEmpty()
+        if (keepFilms) Diag.log("Library", "Films didn't come through this time – kept the ${old.movies.size} you had")
+        if (keepSeries) Diag.log("Library", "Series didn't come through this time – kept the ${old.series.size} you had")
+        val movies = if (keepFilms) old.movies else mergeMovies(allMovies)
+        val series = if (keepSeries) old.series else mergeSeries(allSeries)
+
         _catalogue.value = Catalogue(
             loading = false,
             status = if (channels.isEmpty() && errors.isNotEmpty()) "Couldn't load any channels" else "",
