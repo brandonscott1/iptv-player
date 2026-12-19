@@ -680,7 +680,7 @@ class Repository(private val context: Context) {
                     enrichInBackground(c)
                     startTmdbRows()
                     if (System.currentTimeMillis() - snap.savedAt > SNAPSHOT_REFRESH_MS) load(force = false)
-                    return@launch
+                    return@guarded
                 }
                 val c = Catalogue(
                     channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
