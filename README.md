@@ -1,6 +1,8 @@
-# GlassTV
+# Halo (GlassTV)
 
 IPTV player for Fire TV (Fire TV Stick 4K / 4K Max), built with Kotlin, Jetpack Compose and Media3.
+
+**Version 2.0** – see [CHANGELOG.md](CHANGELOG.md) and [docs/SECURITY.md](docs/SECURITY.md).
 
 ## v1 features
 - **Providers:** Xtream Codes logins and M3U playlists (with XMLTV guides), in priority order.

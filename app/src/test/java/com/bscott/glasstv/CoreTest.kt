@@ -94,4 +94,23 @@ class CoreTest {
         assertNull(FrameRateMatch.choose(60f, listOf(60f), 23.976f)) // TV can't do it: stay
         assertNull(FrameRateMatch.choose(60f, modes, -1f))           // unknown frame rate
     }
+
+    @Test fun cacheTrimKeepsRecentFiles() {
+        val dir = java.nio.file.Files.createTempDirectory("cache").toFile()
+        val cache = com.bscott.glasstv.data.DiskCache(dir)
+        val now = 10_000_000_000L
+        fun file(name: String, kb: Int, ageMin: Long) = java.io.File(dir, name).apply {
+            writeBytes(ByteArray(kb * 1024)); setLastModified(now - ageMin * 60_000)
+        }
+        val old1 = file("old1", 400, 600)
+        val old2 = file("old2", 400, 300)
+        val recent = file("recent", 400, 10)
+        val part = file("x.part", 10, 120)
+        cache.trim(maxBytes = 1000L * 1024, now = now)
+        assertFalse(old1.exists())          // oldest goes first
+        assertFalse(old2.exists())          // still over 750 KB after one: next oldest
+        assertTrue(recent.exists())         // used in the last hour: kept
+        assertFalse(part.exists())          // abandoned download
+        dir.deleteRecursively()
+    }
 }

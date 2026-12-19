@@ -77,6 +77,27 @@ class DiskCache(private val dir: File) {
 
     fun clear() { dir.listFiles()?.forEach { it.delete() } }
 
+    /**
+     * Keeps the cache under [maxBytes] (it holds a TMDB answer per title plus provider lists, so it
+     * grows with the library): oldest files go first, anything used in the last hour stays, and
+     * half-finished downloads are removed. Returns the bytes freed.
+     */
+    fun trim(maxBytes: Long, keepUnderBytes: Long = maxBytes * 3 / 4, now: Long = System.currentTimeMillis()): Long {
+        val files = dir.listFiles()?.filter { it.isFile } ?: return 0
+        var freed = 0L
+        files.filter { it.name.endsWith(".part") && now - it.lastModified() > 60 * 60 * 1000L }.forEach { freed += it.length(); it.delete() }
+        val live = files.filter { it.exists() }
+        var total = live.sumOf { it.length() }
+        if (total <= maxBytes) return freed
+        for (f in live.sortedBy { it.lastModified() }) {
+            if (total <= keepUnderBytes) break
+            if (now - f.lastModified() < 60 * 60 * 1000L) continue
+            val len = f.length()
+            if (f.delete()) { total -= len; freed += len }
+        }
+        return freed
+    }
+
     companion object {
         fun sha1(s: String): String =
             MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }

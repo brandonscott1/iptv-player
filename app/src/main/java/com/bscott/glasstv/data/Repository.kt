@@ -655,6 +655,11 @@ class Repository(private val context: Context) {
                 watchKidsLight()
             }
         }
+        scope.launch(Background.dispatcher) {
+            kotlinx.coroutines.delay(3 * 60_000L)
+            val freed = runCatching { cache.trim(250L * 1024 * 1024) }.getOrDefault(0L)
+            if (freed > 1_000_000) Diag.log("Storage", "Cleared ${freed / 1_000_000} MB of old cached data")
+        }
         loadJob?.cancel()
         loadJob = scope.launch {
             val snap = readSnapshot()
