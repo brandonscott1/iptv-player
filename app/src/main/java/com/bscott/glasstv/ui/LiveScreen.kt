@@ -372,7 +372,8 @@ private fun ChannelListPanel(
     val groupFr = remember { FocusRequester() }
     var groupsFocused by remember { mutableStateOf(false) }
     // Back while down the list: jump to the top (onto the category chips). Back again leaves.
-    BackToTop(enabled = !groupsFocused && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+    val awayFromTop by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    BackToTop(enabled = !groupsFocused && awayFromTop) {
         listState.scrollToItem(0)
         withFrameNanos { }
         requestFocusSafely(groupFr)

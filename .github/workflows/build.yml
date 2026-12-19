@@ -22,8 +22,6 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest --tests 'com.bscott.glasstv.ParsersTest'
       - name: Cache screenshot artwork and Robolectric Android jars
         uses: actions/cache@v4
         with:
@@ -31,6 +29,8 @@ jobs:
             app/src/test/resources/art/real
             ~/.m2/repository/org/robolectric
           key: shots-${{ hashFiles('tools/fetch_preview_art.py') }}-robolectric-4.14.1
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest --tests 'com.bscott.glasstv.ParsersTest' --tests 'com.bscott.glasstv.CoreTest'
       - name: Fetch Creative Commons artwork for screenshots
         continue-on-error: true
         run: |
@@ -100,12 +100,16 @@ jobs:
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" screenshots
       - name: Publish to "latest" release
         if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: latest
           name: Latest build
           prerelease: true
           files: GlassTV.apk
-          body: "Build ${{ github.run_number }} from ${{ github.sha }}"
+          # First line is read by the in-app updater; the rest becomes "What's new" on the TV.
+          body: |
+            Build ${{ github.run_number }} from ${{ github.sha }}
+
+            ${{ github.event.head_commit.message }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

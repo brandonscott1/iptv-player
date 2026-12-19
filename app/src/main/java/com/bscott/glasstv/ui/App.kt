@@ -191,6 +191,21 @@ fun GlassTvApp() {
             // A crash or freeze from last time: shown once so it can be reported.
             var lastProblem by remember { mutableStateOf(if (com.bscott.glasstv.PreviewMode.enabled) null else com.bscott.glasstv.data.Diag.takeLastProblem()) }
             lastProblem?.let { text -> ProblemDialog(text) { lastProblem = null } }
+            // After an update: what changed (from the release notes), once.
+            var whatsNew by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(Unit) {
+                if (com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+                val store = GlassApp.repo.store
+                val before = store.lastSeenBuild
+                val now = com.bscott.glasstv.data.Updater.currentBuild
+                if (before == now) return@LaunchedEffect
+                store.lastSeenBuild = now
+                com.bscott.glasstv.data.Updater.cleanUp(GlassApp.instance)
+                if (before == 0 || before > now) return@LaunchedEffect
+                val r = runCatching { com.bscott.glasstv.data.Updater.latest() }.getOrNull() ?: return@LaunchedEffect
+                if (r.build == now && r.notes.isNotBlank()) whatsNew = r.notes
+            }
+            if (lastProblem == null) whatsNew?.let { notes -> WhatsNewDialog(notes) { whatsNew = null } }
             // Start-up screen only when a profile is opened from the picker: it stays while the
             // library loads behind it (at least long enough for the ring, at most 8s).
             var splash by remember { mutableStateOf(false) }
@@ -258,6 +273,32 @@ private fun ProblemDialog(text: String, onDismiss: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun WhatsNewDialog(notes: String, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
+        androidx.compose.foundation.layout.Column(
+            Modifier.widthIn(max = 720.dp).glass(corner = 22.dp).padding(28.dp),
+        ) {
+            T("Halo ${com.bscott.glasstv.data.Updater.currentVersion} · what's new", size = 20.sp, weight = androidx.compose.ui.text.font.FontWeight.Bold)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+            T(whatsNewText(notes), size = 14.sp, color = G.TextDim, maxLines = 18)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
+            PillButton("OK", null, onDismiss, focusRequester = fr)
+        }
+    }
+}
+
+/** Release notes as the TV shows them: commit-style bullets tidied, internal trailers dropped. */
+internal fun whatsNewText(notes: String): String = notes.lines()
+    .map { it.trimEnd() }
+    .filterNot { it.startsWith("Co-Authored-By", ignoreCase = true) || it.startsWith("Signed-off-by", ignoreCase = true) }
+    .joinToString("\n") { line -> if (line.trimStart().startsWith("- ")) "• " + line.trimStart().removePrefix("- ") else line }
+    .replace(Regex("\n{3,}"), "\n\n")
+    .trim()
+    .take(1_500)
 
 /** Remembers which profile choice the start-up screen was last shown for (survives recomposition). */
 private object SplashGate {

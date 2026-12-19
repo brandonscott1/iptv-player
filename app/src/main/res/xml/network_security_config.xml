@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- IPTV providers very often serve plain http, so cleartext is allowed. -->
+<!--
+  IPTV providers very often serve plain http (and some use their own certificates), so the
+  default allows cleartext and user-installed certificates.
+  Halo's own services are stricter: HTTPS only and only the system's trusted certificates, so
+  app updates, TMDB and subtitles can't be intercepted even if a certificate gets installed.
+-->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
@@ -7,4 +12,16 @@
             <certificates src="user" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">themoviedb.org</domain>
+        <domain includeSubdomains="true">tmdb.org</domain>
+        <domain includeSubdomains="true">wyzie.io</domain>
+        <domain includeSubdomains="true">theintrodb.org</domain>
+        <domain includeSubdomains="true">introdb.app</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>

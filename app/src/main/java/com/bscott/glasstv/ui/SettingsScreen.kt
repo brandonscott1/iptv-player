@@ -134,7 +134,7 @@ fun SettingsScreen(nav: Navigator) {
             val r = Updater.latest()
             release = r
             if (r.build > Updater.currentBuild) "Build ${r.build} is available – select to install"
-            else "Up to date (build ${Updater.currentBuild})"
+            else "Up to date · Halo ${Updater.currentVersion}"
         } catch (e: Exception) {
             "Couldn't check: ${e.message ?: "no connection"}"
         }

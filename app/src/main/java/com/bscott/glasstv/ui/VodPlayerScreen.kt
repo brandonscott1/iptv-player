@@ -915,21 +915,32 @@ private fun clockTime(ms: Long): String {
 
 /** Picks the TV mode (same resolution) whose refresh rate is a whole multiple of the video's frame rate. */
 object FrameRateMatch {
+    /** Whether [refresh] Hz shows [fps] video without judder (a whole multiple, within 0.05%: 24 ≠ 23.976). */
+    fun matches(refresh: Float, fps: Float): Boolean {
+        if (fps <= 1f || refresh <= 1f) return false
+        val ratio = refresh / fps
+        val n = kotlin.math.round(ratio).toInt()
+        return n >= 1 && kotlin.math.abs(ratio - n) < 0.0005f * n
+    }
+
+    /**
+     * The refresh rate to switch to, or null to stay. 50/60 Hz-class rates are preferred (menus
+     * over the video stay smooth), else the exact rate (e.g. 23.976 Hz).
+     */
+    fun choose(current: Float, available: List<Float>, fps: Float): Float? {
+        if (matches(current, fps)) return null
+        return available.filter { matches(it, fps) }
+            .sortedWith(compareBy<Float> { if (it >= 47f) 0 else 1 }.thenBy { it })
+            .firstOrNull()
+    }
+
     /** True if the TV is switching mode. */
     fun switchTo(activity: android.app.Activity, fps: Float): Boolean = runCatching {
         val display = activity.window.decorView.display ?: return false
         val cur = display.mode
-        fun multiple(m: android.view.Display.Mode): Int? {
-            val ratio = m.refreshRate / fps
-            val n = kotlin.math.round(ratio).toInt()
-            return if (n >= 1 && kotlin.math.abs(ratio - n) < 0.004f * n) n else null
-        }
-        if (multiple(cur) != null) return false // already a match (e.g. 50 Hz for 25 fps)
-        val best = display.supportedModes
-            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight && multiple(it) != null }
-            // 50/60 Hz-class rates first (smoother menus over the video), else the exact rate.
-            .sortedWith(compareBy<android.view.Display.Mode> { if (it.refreshRate >= 47f) 0 else 1 }.thenBy { it.refreshRate })
-            .firstOrNull() ?: return false
+        val sameSize = display.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+        val rate = choose(cur.refreshRate, sameSize.map { it.refreshRate }, fps) ?: return false
+        val best = sameSize.first { it.refreshRate == rate }
         val attrs = activity.window.attributes
         if (attrs.preferredDisplayModeId == best.modeId) return false
         attrs.preferredDisplayModeId = best.modeId

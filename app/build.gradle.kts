@@ -14,7 +14,7 @@ android {
         minSdk = 25          // Fire OS 6 (Fire TV Stick 4K) is Android 7.1 / API 25
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        versionName = "2.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         // TMDB key comes from the TMDB_API_KEY GitHub secret (empty locally / in tests).
         val tmdbKey = (System.getenv("TMDB_API_KEY") ?: "").replace("\"", "").trim()
         buildConfigField("String", "TMDB_KEY", "\"$tmdbKey\"")
@@ -81,6 +81,8 @@ android {
     }
     lint {
         abortOnError = false
+        // Media3's UnstableApi is opted in project-wide (compiler flag); produceState assigns via `value =`.
+        disable += setOf("UnsafeOptInUsageError", "ProduceStateDoesNotAssignValue")
         textReport = true
         xmlReport = true
     }

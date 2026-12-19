@@ -204,10 +204,11 @@ fun ProfilesScreen(nav: Navigator) {
             title = "Enter PIN for ${p.name}",
             error = pinError,
             onPin = { pin ->
-                if (store.checkPin(p, pin)) {
+                val problem = store.tryPin(p, pin)
+                if (problem == null) {
                     pinFor = null
                     if (pinForEdit) nav.go(Route.ProfileEdit(p.id)) else enter(p)
-                } else pinError = "Wrong PIN, try again"
+                } else pinError = problem
             },
             onCancel = { pinFor = null },
         )

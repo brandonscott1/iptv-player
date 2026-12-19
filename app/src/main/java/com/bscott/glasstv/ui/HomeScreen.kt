@@ -177,7 +177,8 @@ fun HomeScreen(nav: Navigator) {
             if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) listState.scrollToItem(0)
         }
     }
-    val scrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80
+    // derivedStateOf: Home recomposes when "scrolled" flips, not on every pixel of scrolling.
+    val scrolled by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80 } }
     val dim by animateFloatAsState(if (scrolled) 0.55f else 0f, label = "dim")
 
     val primaryFr = remember { FocusRequester() }

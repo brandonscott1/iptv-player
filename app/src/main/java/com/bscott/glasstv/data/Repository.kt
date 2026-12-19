@@ -216,7 +216,9 @@ class Repository(private val context: Context) {
         }
     }
 
-    private fun saveVerdicts() {
+    private val verdictsLock = Any()
+
+    private fun saveVerdicts() { synchronized(verdictsLock) {
         // Streamed straight to the file (no big in-memory JSON copy of every title).
         runCatching {
             val tmp = File(verdictsFile.path + ".tmp")
@@ -232,7 +234,7 @@ class Repository(private val context: Context) {
             }
             tmp.renameTo(verdictsFile)
         }
-    }
+    } }
 
     private fun today(): Int = (System.currentTimeMillis() / 86_400_000L).toInt()
     private fun verdictOf(key: String): Char? = verdicts[key]?.firstOrNull()
@@ -657,6 +659,23 @@ class Repository(private val context: Context) {
         loadJob = scope.launch {
             val snap = readSnapshot()
             if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
+                // Names/versions in the saved library are tidied once per saved copy (and again only
+                // when the tidying rules change), not on every start: thousands of regex passes.
+                val tidyKey = "${snap.savedAt}:$TITLES_VERSION"
+                val tidyPrefs = context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE)
+                if (tidyPrefs.getString("snapshotTidy", null) == tidyKey) {
+                    val c = Catalogue(
+                        channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
+                        movies = snap.movies, movieCategories = snap.movieCategories,
+                        series = snap.series, seriesCategories = snap.seriesCategories,
+                        epg = snap.epg, accounts = snap.accounts,
+                    )
+                    _catalogue.value = c
+                    enrichInBackground(c)
+                    startTmdbRows()
+                    if (System.currentTimeMillis() - snap.savedAt > SNAPSHOT_REFRESH_MS) load(force = false)
+                    return@launch
+                }
                 val c = Catalogue(
                     channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
                     // Saved names from older versions are tidied here too (no wait for a refresh).
@@ -681,6 +700,8 @@ class Repository(private val context: Context) {
                 _catalogue.value = c
                 enrichInBackground(c)
                 startTmdbRows()
+                // Keep the tidied copy (same saved time, so refresh timing is unchanged).
+                saveSnapshot(c, snap.savedAt)
                 val age = System.currentTimeMillis() - snap.savedAt
                 if (age > SNAPSHOT_REFRESH_MS) load(force = false)
             } else {
@@ -700,7 +721,9 @@ class Repository(private val context: Context) {
         null
     }
 
-    private fun saveSnapshot(c: Catalogue) {
+    private val snapshotLock = Any()
+
+    private fun saveSnapshot(c: Catalogue, savedAt: Long = System.currentTimeMillis()) { synchronized(snapshotLock) {
         if (c.channels.isEmpty() && c.movies.isEmpty()) return
         try {
             val tmp = File(snapshotFile.path + ".tmp")
@@ -708,16 +731,19 @@ class Repository(private val context: Context) {
                 SnapshotCodec.write(
                     it,
                     Snapshot(
-                        System.currentTimeMillis(), providersSig(), c.channels, c.channelGroups,
+                        savedAt, providersSig(), c.channels, c.channelGroups,
                         c.movies, c.movieCategories, c.series, c.seriesCategories, c.epg, c.accounts,
                     ),
                 )
             }
             if (!tmp.renameTo(snapshotFile)) { snapshotFile.delete(); tmp.renameTo(snapshotFile) }
+            // Lists saved here are already tidy (parsers and merges apply the same rules).
+            context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE).edit()
+                .putString("snapshotTidy", "$savedAt:$TITLES_VERSION").apply()
         } catch (e: Exception) {
             Log.w(TAG, "Could not save library", e)
         }
-    }
+    } }
 
     fun refresh(force: Boolean = false) {
         loadJob?.cancel()
@@ -1523,6 +1549,8 @@ class Repository(private val context: Context) {
     fun setCollectionsForPreview(list: List<FilmCollection>) { _collections.value = list }
 
     companion object {
+        /** Bump when display-title or version-ordering rules change, so saved libraries get re-tidied. */
+        const val TITLES_VERSION = 4
         private const val TAG = "Repository"
         /** Saved library older than this is refreshed quietly in the background. */
         private const val SNAPSHOT_REFRESH_MS = 8 * 60 * 60 * 1000L

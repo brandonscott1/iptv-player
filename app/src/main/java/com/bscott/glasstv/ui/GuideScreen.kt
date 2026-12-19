@@ -99,7 +99,8 @@ fun GuideScreen(nav: Navigator) {
 
     val chipFr = remember { FocusRequester() }
     var chipsFocused by remember { mutableStateOf(false) }
-    BackToTop(enabled = !chipsFocused && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+    val awayFromTop by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    BackToTop(enabled = !chipsFocused && awayFromTop) {
         listState.scrollToItem(0)
         withFrameNanos { }
         requestFocusSafely(chipFr)

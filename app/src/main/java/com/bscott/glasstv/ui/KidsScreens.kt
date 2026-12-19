@@ -459,7 +459,8 @@ fun KidsHomeScreen(nav: Navigator) {
             subtitle = "Enter ${profile.name}'s PIN to leave",
             error = pinError,
             onPin = { pin ->
-                if (store.checkPin(profile, pin)) { askPin = false; nav.toProfiles() } else pinError = "That's not right – try again"
+                val problem = store.tryPin(profile, pin)
+                if (problem == null) { askPin = false; nav.toProfiles() } else pinError = problem
             },
             onCancel = { askPin = false },
         )

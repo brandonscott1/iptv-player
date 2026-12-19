@@ -1,0 +1,15 @@
+# Baseline profile: compile Halo's own code ahead of time when it's installed (ProfileInstaller
+# does this for sideloaded installs too), so screens are smooth from the first launch instead of
+# warming up in the interpreter/JIT on the Fire Stick's slow CPU.
+# Compose, Media3 and Coil ship their own profiles; these cover the rest.
+HSPLcom/bscott/glasstv/**->**(**)**
+Lcom/bscott/glasstv/**;
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokio/**->**(**)**
+Lokio/**;
+HSPLcoil/**->**(**)**
+Lcoil/**;
+HSPLandroidx/media3/exoplayer/**->**(**)**
+HSPLandroidx/media3/extractor/**->**(**)**
+HSPLandroidx/media3/datasource/**->**(**)**

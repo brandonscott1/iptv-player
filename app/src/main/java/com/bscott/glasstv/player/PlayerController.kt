@@ -59,7 +59,11 @@ class PlayerController(context: Context) {
     private val extractors = DefaultExtractorsFactory()
         .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
 
-    val player: ExoPlayer = ExoPlayer.Builder(context)
+    val player: ExoPlayer = ExoPlayer.Builder(
+        context,
+        // If the hardware decoder can't start (busy, or an odd stream), try the next one instead of failing.
+        androidx.media3.exoplayer.DefaultRenderersFactory(context).setEnableDecoderFallback(true),
+    )
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)

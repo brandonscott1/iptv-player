@@ -1,7 +1,6 @@
 package com.bscott.glasstv
 
 import android.os.Bundle
-import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.bscott.glasstv.ui.GlassTvApp
@@ -15,10 +14,10 @@ class MainActivity : ComponentActivity() {
         com.bscott.glasstv.data.Watchdog.start()
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun onUserInteraction() {
         // Background library work waits while the remote is in use.
         com.bscott.glasstv.data.Background.lastInputAt = System.currentTimeMillis()
-        return super.dispatchKeyEvent(event)
+        super.onUserInteraction()
     }
 
     override fun onStart() {

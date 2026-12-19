@@ -167,6 +167,11 @@ class Store(private val context: Context) {
         set(v) { global.edit().putString("tmdbKey", v.trim()).apply() }
 
     /** User agent that last played streams for a provider (some providers only accept certain apps). */
+    /** The build Halo last ran as (0 = fresh install), for the "What's new" note after an update. */
+    var lastSeenBuild: Int
+        get() = global.getInt("lastSeenBuild", 0)
+        set(v) { global.edit().putInt("lastSeenBuild", v).apply() }
+
     fun workingUserAgent(providerId: String): String? = global.getString("ua_$providerId", null)
     fun setWorkingUserAgent(providerId: String, ua: String) { global.edit().putString("ua_$providerId", ua).apply() }
 
@@ -232,6 +237,35 @@ class Store(private val context: Context) {
         val hash = p.pinHash ?: return true
         val salt = p.pinSalt ?: return false
         return MessageDigest.isEqual(hash.toByteArray(), hashPin(salt, pin).toByteArray())
+    }
+
+    /**
+     * Checks a PIN with a lock-out against guessing (a 4-digit PIN is only 10,000 tries):
+     * after 5 wrong tries the profile locks for 30s, doubling with each further miss (max 15 min).
+     * Survives restarting Halo. Returns null when the PIN is right, else what to show.
+     */
+    fun tryPin(p: Profile, pin: String, now: Long = System.currentTimeMillis()): String? {
+        if (p.pinHash == null) return null
+        val lockedUntil = global.getLong("pinLock_${p.id}", 0L)
+        if (now < lockedUntil) return "Too many tries – wait ${pinWait(lockedUntil - now)}"
+        if (checkPin(p, pin)) {
+            global.edit().remove("pinFails_${p.id}").remove("pinLock_${p.id}").apply()
+            return null
+        }
+        val fails = global.getInt("pinFails_${p.id}", 0) + 1
+        val e = global.edit().putInt("pinFails_${p.id}", fails)
+        val msg = if (fails >= PIN_TRIES) {
+            val lockMs = pinLockMs(fails)
+            e.putLong("pinLock_${p.id}", now + lockMs)
+            "Too many tries – wait ${pinWait(lockMs)}"
+        } else "Wrong PIN – ${PIN_TRIES - fails} ${if (PIN_TRIES - fails == 1) "try" else "tries"} left"
+        e.apply()
+        return msg
+    }
+
+    private fun pinWait(ms: Long): String {
+        val s = ((ms + 999) / 1000).coerceAtLeast(1)
+        return if (s < 60) "${s}s" else "${(s + 59) / 60} min"
     }
 
     private fun hashPin(salt: String, pin: String): String {
@@ -487,6 +521,10 @@ class Store(private val context: Context) {
     }
 
     companion object {
+        const val PIN_TRIES = 5
+        /** Lock length after [fails] wrong PINs (from the 5th): 30s, 60s, 2 min … up to 15 min. */
+        fun pinLockMs(fails: Int): Long = (30_000L shl (fails - PIN_TRIES).coerceIn(0, 5)).coerceAtMost(15 * 60_000L)
+
         const val AVATAR_COLOURS = 6
     }
 }
