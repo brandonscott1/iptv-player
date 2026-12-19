@@ -17,6 +17,9 @@ const val DEFAULT_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
 
 object Net {
     val client: OkHttpClient = OkHttpClient.Builder()
+        // OkHttp's default is 5 requests at once per host: a grid of posters from image.tmdb.org
+        // queued behind TMDB lookups. 10 keeps the Stick's CPU/network busy without flooding it.
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 48; maxRequestsPerHost = 10 })
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .followRedirects(true)

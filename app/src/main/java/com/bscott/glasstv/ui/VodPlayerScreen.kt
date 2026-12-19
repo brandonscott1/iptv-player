@@ -198,7 +198,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var subOffset by remember { mutableLongStateOf(0L) }
     var onlineList by remember { mutableStateOf<List<com.bscott.glasstv.data.OnlineSub>?>(null) }
     var timingOpen by remember { mutableStateOf(false) }
-    var subScale by remember { mutableStateOf(1.0) } // frame-rate drift fix (25 ↔ 23.976 fps)
+    var subScale by remember { androidx.compose.runtime.mutableDoubleStateOf(1.0) } // frame-rate drift fix (25 ↔ 23.976 fps)
     var subSize by remember { mutableIntStateOf(store.subtitleSize) }
     var cue by remember { mutableStateOf<com.bscott.glasstv.data.Cue?>(null) }
     var candidates by remember { mutableStateOf<List<com.bscott.glasstv.data.OnlineSub>>(emptyList()) }

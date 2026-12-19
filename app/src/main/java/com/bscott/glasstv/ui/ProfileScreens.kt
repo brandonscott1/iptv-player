@@ -360,7 +360,7 @@ fun ProfileEditScreen(nav: Navigator, id: String?) {
     val isNew = existing == null
     var p by remember { mutableStateOf(existing ?: store.newProfile("Profile ${profiles.size + 1}")) }
     var editingName by remember { mutableStateOf(false) }
-    var pinStep by remember { mutableStateOf(0) }       // 0 = none, 1 = choose, 2 = confirm
+    var pinStep by remember { androidx.compose.runtime.mutableIntStateOf(0) }       // 0 = none, 1 = choose, 2 = confirm
     var firstPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }

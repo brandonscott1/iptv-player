@@ -167,7 +167,7 @@ fun SettingsScreen(nav: Navigator) {
     var tmdbEditing by remember { mutableStateOf(false) }
     var wyzieEditing by remember { mutableStateOf(false) }
     var tmdbStatus by remember { mutableStateOf("Checking…") }
-    var tmdbCheck by remember { mutableStateOf(0) }
+    var tmdbCheck by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(tmdbCheck) {
         tmdbStatus = when {
             repo.tmdbKey().isBlank() -> "Not set up"

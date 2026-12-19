@@ -198,7 +198,20 @@ fun GlassTvApp() {
                 val store = GlassApp.repo.store
                 val before = store.lastSeenBuild
                 val now = com.bscott.glasstv.data.Updater.currentBuild
-                if (before == now) return@LaunchedEffect
+                if (before == now) {
+                    // No update just installed: look for a newer build (at most twice a day) and
+                    // mention it once per build, after start-up has settled.
+                    val prefs = GlassApp.instance.getSharedPreferences("halo-cache", android.content.Context.MODE_PRIVATE)
+                    if (System.currentTimeMillis() - prefs.getLong("updateCheckedAt", 0L) < 12 * 60 * 60 * 1000L) return@LaunchedEffect
+                    kotlinx.coroutines.delay(20_000)
+                    val r = runCatching { com.bscott.glasstv.data.Updater.latest() }.getOrNull() ?: return@LaunchedEffect
+                    prefs.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
+                    if (r.build > now && prefs.getInt("updateNotified", 0) != r.build) {
+                        prefs.edit().putInt("updateNotified", r.build).apply()
+                        GlassApp.playback.notify("Halo update available · Settings → Update to install")
+                    }
+                    return@LaunchedEffect
+                }
                 store.lastSeenBuild = now
                 com.bscott.glasstv.data.Updater.cleanUp(GlassApp.instance)
                 if (before == 0 || before > now) return@LaunchedEffect

@@ -13,6 +13,7 @@ object Diag {
     data class Entry(val time: Long, val tag: String, val message: String)
 
     private const val MAX = 200
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "halo-diag").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     private val entries = ArrayDeque<Entry>()
     private var file: File? = null
     private val _version = MutableStateFlow(0)
@@ -57,10 +58,14 @@ object Diag {
         val e = Entry(System.currentTimeMillis(), tag, redact(message).replace(Regex("[\\t\\r\\n]+"), " ").take(400))
         entries.addLast(e)
         while (entries.size > MAX) entries.removeFirst()
+        val snapshot = if (file?.let { it.length() > 120_000 } == true) entries.toList() else null
+        // Disk writes on one background thread, in order (callers are often on the main thread).
         file?.let { f ->
-            runCatching {
-                if (f.exists() && f.length() > 120_000) f.writeText(entries.joinToString("") { "${it.time}\t${it.tag}\t${it.message}\n" })
-                else f.appendText("${e.time}\t${e.tag}\t${e.message}\n")
+            writer.execute {
+                runCatching {
+                    if (snapshot != null) f.writeText(snapshot.joinToString("") { "${it.time}\t${it.tag}\t${it.message}\n" })
+                    else f.appendText("${e.time}\t${e.tag}\t${e.message}\n")
+                }
             }
         }
         _version.value++
@@ -73,7 +78,7 @@ object Diag {
     @Synchronized
     fun clear() {
         entries.clear()
-        runCatching { file?.delete() }
+        file?.let { f -> writer.execute { runCatching { f.delete() } } }
         _version.value++
     }
 

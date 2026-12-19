@@ -69,7 +69,7 @@ fun SearchScreen(nav: Navigator) {
         kotlinx.coroutines.delay(400)
         value = runCatching { GlassApp.repo.searchPerson(query.trim(), cat) }.getOrNull()
     }
-    var recentVersion by remember { mutableStateOf(0) }
+    var recentVersion by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val recent = remember(recentVersion) { GlassApp.repo.store.recentSearches() }
     val channels = results.channels
     val films = results.films
