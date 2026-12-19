@@ -129,7 +129,9 @@ fun SettingsScreen(nav: Navigator) {
     var release by remember { mutableStateOf<Updater.Release?>(null) }
     var updateText by remember { mutableStateOf("Checking for updates…") }
     var updateBusy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    var updateCheck by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(updateCheck) {
+        if (updateCheck > 0) updateText = "Checking for updates…"
         updateText = try {
             val r = Updater.latest()
             release = r
@@ -140,8 +142,10 @@ fun SettingsScreen(nav: Navigator) {
         }
     }
     fun runUpdate() {
-        val r = release ?: return
-        if (updateBusy || r.build <= Updater.currentBuild) return
+        if (updateBusy) return
+        val r = release
+        // Nothing newer (or the check failed): check again.
+        if (r == null || r.build <= Updater.currentBuild) { updateCheck++; return }
         if (!Updater.canInstall(ctx)) {
             updateText = "Allow Halo to install apps on the next screen, then select this again"
             Updater.openInstallPermission(ctx)
@@ -304,25 +308,27 @@ fun SettingsScreen(nav: Navigator) {
                 tmdbRows.updatedAt == 0L -> if (repo.tmdbKey().isBlank()) "Needs the TMDB key" else "Not loaded yet · select to refresh"
                 else -> "${tmdbRows.films.size} film rows · ${tmdbRows.series.size} series rows · updated ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).format(java.util.Date(tmdbRows.updatedAt))} · select to refresh"
             },
+            "Refresh",
         ) { repo.refreshTmdbRows(force = true) }
         Spacer(Modifier.height(8.dp))
-        FieldRow("App update", updateText) { runUpdate() }
+        FieldRow("App update", updateText, if ((release?.build ?: 0) > Updater.currentBuild) "Install" else "Check") { runUpdate() }
         if (providers.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            FieldRow("Stream test", "Check why channels or films won't play") { nav.go(Route.StreamTest) }
-            FieldRow("Diagnostics", "Device, providers and recent problems") { nav.go(Route.Diagnostics) }
+            FieldRow("Stream test", "Check why channels or films won't play", "Open") { nav.go(Route.StreamTest) }
+            FieldRow("Diagnostics", "Device, providers and recent problems", "Open") { nav.go(Route.Diagnostics) }
             var bg by remember { mutableStateOf(repo.store.backgroundChecks) }
             FieldRow(
                 "Background TMDB checks",
                 if (bg) "On · looks up every title on TMDB for genres, collections and the kids profile (restart Halo to apply)"
                 else "Off · kids profile uses children's categories; collections as last saved",
+                "Switch",
             ) { bg = !bg; repo.store.backgroundChecks = bg }
         }
 
         // Playback (this profile): autoplay and the remembered languages.
         Spacer(Modifier.height(8.dp))
         var autoplay by remember { mutableStateOf(repo.store.autoplayNext) }
-        FieldRow("Autoplay next episode", if (autoplay) "On · counts down at the credits" else "Off") {
+        FieldRow("Autoplay next episode", if (autoplay) "On · counts down at the credits" else "Off", "Switch") {
             autoplay = !autoplay; repo.store.autoplayNext = autoplay
         }
         Spacer(Modifier.height(8.dp))
@@ -331,12 +337,13 @@ fun SettingsScreen(nav: Navigator) {
             "Match frame rate",
             if (fpsMatch) "On · the TV switches to each film's frame rate for smoother motion (blanks for a moment at the start)"
             else "Off · the TV stays at its usual refresh rate",
+            "Switch",
         ) { fpsMatch = !fpsMatch; repo.store.matchFrameRate = fpsMatch }
         Spacer(Modifier.height(8.dp))
         var langsTick by remember { mutableIntStateOf(0) }
         val audio = remember(langsTick) { java.util.Locale(repo.store.preferredAudio).displayLanguage.ifBlank { repo.store.preferredAudio } }
         val subs = remember(langsTick) { repo.store.preferredSubtitles?.let { java.util.Locale(it).displayLanguage } ?: "Off" }
-        FieldRow("Audio & subtitles", "$audio audio · subtitles $subs · select to reset") {
+        FieldRow("Audio & subtitles", "$audio audio · subtitles $subs · select to reset", "Reset") {
             repo.store.preferredAudio = "en"; repo.store.preferredSubtitles = null; langsTick++
         }
 
@@ -484,12 +491,12 @@ private fun ProviderEditor(
 private fun xtreamOf(p: ProviderConfig) = p.type == ProviderType.XTREAM
 
 @Composable
-private fun FieldRow(label: String, value: String, onClick: () -> Unit) {
+private fun FieldRow(label: String, value: String, action: String = "Edit", onClick: () -> Unit) {
     FocusCard(onClick = onClick, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().height(42.dp)) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             T(label, size = 13.sp, color = G.TextDim, modifier = Modifier.width(170.dp))
             T(value, size = 14.sp, modifier = Modifier.weight(1f))
-            T("Edit", size = 11.sp, color = G.TextFaint)
+            T(action, size = 11.sp, color = G.TextFaint)
         }
     }
 }

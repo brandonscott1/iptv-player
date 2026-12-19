@@ -164,6 +164,8 @@ class WyzieClient(private val cache: DiskCache) {
 
     fun download(url: String): List<Cue> {
         val f = cache.fetch(url, UA, 30 * DAY)
+        // A subtitle file is a few hundred KB at most; refuse anything huge rather than run out of memory.
+        if (f.length() > 8L * 1024 * 1024) { f.delete(); throw java.io.IOException("Subtitle file is too big") }
         return SubtitleParser.parse(SubtitleParser.decode(f.readBytes()))
     }
 
