@@ -64,7 +64,9 @@ fun DiagnosticsScreen(nav: Navigator) {
             Line("Memory", "${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} MB used of ${rt.maxMemory() / 1_048_576} MB")
             val smooth = produceState<Int?>(null) { while (true) { value = com.bscott.glasstv.data.Smoothness.slowPercent(); kotlinx.coroutines.delay(2_000) } }.value
             Line("Smoothness", smooth?.let { "$it% slow frames in the last minute" + if (it <= 5) " · good" else if (it <= 15) " · a bit choppy" else " · laggy" } ?: "Move around the app to measure")
-            Line("Background work", if (com.bscott.glasstv.data.Background.paused) "Paused while you use the remote" else "Running (low priority)")
+            Line("Background work", if (com.bscott.glasstv.data.Background.paused) "Paused (remote in use, playing, or memory tight)" else "Running (low priority)")
+            val rt = Runtime.getRuntime()
+            Line("Memory", "%d of %d MB in use".format((rt.totalMemory() - rt.freeMemory()) / 1_048_576, rt.maxMemory() / 1_048_576))
             Line("TMDB", tmdb)
         }
         Section("Library") {

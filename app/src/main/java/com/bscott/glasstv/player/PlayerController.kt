@@ -68,6 +68,9 @@ class PlayerController(context: Context) {
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+                // At most ~80 MB of video waiting in memory (the default allows ~130 MB, which on a
+                // Fire Stick pushes the rest of Halo into constant garbage collection).
+                .setTargetBufferBytes(80 * 1024 * 1024)
                 .build()
         )
         .build()

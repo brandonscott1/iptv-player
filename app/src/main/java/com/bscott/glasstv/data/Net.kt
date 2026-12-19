@@ -83,17 +83,23 @@ class DiskCache(private val dir: File) {
      * half-finished downloads are removed. Returns the bytes freed.
      */
     fun trim(maxBytes: Long, keepUnderBytes: Long = maxBytes * 3 / 4, now: Long = System.currentTimeMillis()): Long {
-        val files = dir.listFiles()?.filter { it.isFile } ?: return 0
+        // Each file is looked at once (tens of thousands of TMDB answers: re-reading dates while
+        // sorting was a storm of disk reads on the Stick).
+        class Entry(val file: File, val time: Long, val size: Long)
+        val entries = dir.listFiles()?.mapNotNull { f -> if (f.isFile) Entry(f, f.lastModified(), f.length()) else null } ?: return 0
         var freed = 0L
-        files.filter { it.name.endsWith(".part") && now - it.lastModified() > 60 * 60 * 1000L }.forEach { freed += it.length(); it.delete() }
-        val live = files.filter { it.exists() }
-        var total = live.sumOf { it.length() }
+        val live = ArrayList<Entry>(entries.size)
+        for (e in entries) {
+            if (e.file.name.endsWith(".part") && now - e.time > 60 * 60 * 1000L) { if (e.file.delete()) freed += e.size }
+            else live.add(e)
+        }
+        var total = live.sumOf { it.size }
         if (total <= maxBytes) return freed
-        for (f in live.sortedBy { it.lastModified() }) {
+        live.sortBy { it.time }
+        for (e in live) {
             if (total <= keepUnderBytes) break
-            if (now - f.lastModified() < 60 * 60 * 1000L) continue
-            val len = f.length()
-            if (f.delete()) { total -= len; freed += len }
+            if (now - e.time < 60 * 60 * 1000L) continue
+            if (e.file.delete()) { total -= e.size; freed += e.size }
         }
         return freed
     }

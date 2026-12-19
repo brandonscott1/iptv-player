@@ -24,18 +24,24 @@ object Background {
     /** Nothing heavy in the first minute and a half after Halo opens. */
     private val startedAt = System.currentTimeMillis()
 
-    /** Waits until the remote has been still for a few seconds (and not while video is buffering). */
+    /**
+     * Waits until it's a good moment: the remote has been still for a few seconds, nothing is
+     * playing or buffering (video always gets the whole CPU and network), and memory isn't tight.
+     * Never forces garbage collection: a forced collection pauses every thread, including the
+     * picture, and was making playback stutter when memory sat above the limit.
+     */
     suspend fun awaitQuiet() {
         while (true) {
             val now = System.currentTimeMillis()
             val idle = now - lastInputAt
-            val loading = GlassApp.playback.session.value?.status == PlayerController.Status.LOADING
+            val playing = GlassApp.playback.session.value?.status.let {
+                it == PlayerController.Status.LOADING || it == PlayerController.Status.PLAYING
+            }
             val rt = Runtime.getRuntime()
             val memoryTight = (rt.totalMemory() - rt.freeMemory()) > rt.maxMemory() * 0.75
-            if (memoryTight) System.gc()
-            paused = idle < QUIET_MS || loading || now - startedAt < START_DELAY_MS || memoryTight
+            paused = idle < QUIET_MS || playing || now - startedAt < START_DELAY_MS || memoryTight
             if (!paused) return
-            delay(1_000)
+            delay(if (playing) 5_000 else 1_000)
         }
     }
 
