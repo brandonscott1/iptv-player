@@ -99,6 +99,10 @@ class Repository(private val context: Context) {
     internal val cache = DiskCache(File(context.cacheDir, "http"))
 
     private val _catalogue = MutableStateFlow(Catalogue())
+
+    /** False until the library (saved copy or first download) is in: film/series pages wait for it. */
+    private val _libraryLoaded = MutableStateFlow(false)
+    val libraryLoaded: StateFlow<Boolean> = _libraryLoaded
     /** Everything from every provider (Settings and detail pages use this). */
     val catalogue: StateFlow<Catalogue> = _catalogue
 
@@ -663,7 +667,22 @@ class Repository(private val context: Context) {
         }
         loadJob?.cancel()
         loadJob = scope.launch { guarded {
-            val snap = readSnapshot()
+            // Show the library as soon as it's read, before the (slow) guide part of the saved copy.
+            val tidyPrefs0 = context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE)
+            val snap = readSnapshot { early ->
+                if (early.providersSig == providersSig() && early.channels.isNotEmpty() &&
+                    tidyPrefs0.getString("snapshotTidy", null) == "${early.savedAt}:$TITLES_VERSION"
+                ) {
+                    _catalogue.value = Catalogue(
+                        channels = withCleanLogos(early.channels), channelGroups = early.channelGroups,
+                        movies = early.movies, movieCategories = early.movieCategories,
+                        series = early.series, seriesCategories = early.seriesCategories,
+                        epgLoading = true,
+                    )
+                    _libraryLoaded.value = true
+                    logStartup(_catalogue.value)
+                }
+            }
             if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
                 // Names/versions in the saved library are tidied once per saved copy (and again only
                 // when the tidying rules change), not on every start: thousands of regex passes.
@@ -677,6 +696,7 @@ class Repository(private val context: Context) {
                         epg = snap.epg, accounts = snap.accounts,
                     )
                     _catalogue.value = c
+                    _libraryLoaded.value = true
                     logStartup(c)
                     enrichInBackground(c)
                     startTmdbRows()
@@ -705,6 +725,7 @@ class Repository(private val context: Context) {
                     epg = snap.epg, accounts = snap.accounts,
                 )
                 _catalogue.value = c
+                _libraryLoaded.value = true
                 logStartup(c)
                 enrichInBackground(c)
                 startTmdbRows()
@@ -744,6 +765,7 @@ class Repository(private val context: Context) {
             Log.e(TAG, "Library load failed", t)
             Diag.recordProblem("Library didn't load · ${Diag.redact(what)}$where")
             Diag.log("Library", "Load failed: ${Diag.redact(what)}$where")
+            _libraryLoaded.value = true
             _catalogue.update {
                 it.copy(loading = false, status = if (it.channels.isEmpty() && it.movies.isEmpty()) "Couldn't load your library" else it.status,
                     errors = it.errors + "Couldn't load: ${Diag.redact(what)}$where · Settings → Reload to try again")
@@ -751,9 +773,9 @@ class Repository(private val context: Context) {
         }
     }
 
-    private fun readSnapshot(): Snapshot? = try {
+    private fun readSnapshot(onLibrary: ((Snapshot) -> Unit)? = null): Snapshot? = try {
         if (!snapshotFile.exists()) null
-        else java.io.DataInputStream(java.io.BufferedInputStream(snapshotFile.inputStream(), 256 * 1024)).use { SnapshotCodec.read(it) }
+        else java.io.DataInputStream(java.io.BufferedInputStream(snapshotFile.inputStream(), 256 * 1024)).use { SnapshotCodec.read(it, onLibrary) }
     } catch (e: Throwable) { // includes running out of memory on a huge saved copy
         Log.w(TAG, "Saved library unreadable, reloading", e)
         Diag.log("Library", "Saved library unreadable, reloading (${e.message})")
@@ -811,6 +833,7 @@ class Repository(private val context: Context) {
         val providers = store.providers.value
         if (providers.isEmpty()) {
             _catalogue.value = Catalogue(status = "Add a provider in Settings")
+            _libraryLoaded.value = true
             return
         }
         val hadLibrary = _catalogue.value.channels.isNotEmpty()
@@ -898,6 +921,7 @@ class Repository(private val context: Context) {
             accounts = accounts,
             epg = if (old.channels.isNotEmpty()) old.epg else emptyMap(),
         )
+        _libraryLoaded.value = true
         enrichInBackground(_catalogue.value)
         if (hadLibrary) Background.awaitNoPlayback()
         loadEpg(providers, channels, force)

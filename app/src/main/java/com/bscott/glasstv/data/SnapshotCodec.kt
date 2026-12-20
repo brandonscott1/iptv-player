@@ -70,7 +70,11 @@ object SnapshotCodec {
         }
     }
 
-    fun read(input: DataInputStream): Snapshot {
+    /**
+     * [onLibrary] gets the channels, films and series as soon as they're read – before the guide,
+     * which is the slowest part – so Home can show the library a few seconds sooner.
+     */
+    fun read(input: DataInputStream, onLibrary: ((Snapshot) -> Unit)? = null): Snapshot {
         val r = Reader(input)
         if (input.readInt() != MAGIC || input.readInt() != VERSION) throw IOException("Unknown library format")
         val savedAt = input.readLong()
@@ -104,6 +108,7 @@ object SnapshotCodec {
             SeriesItem(key, providerId, name, cover, backdrop, plot, genre, year, rating, category, added, seriesId, tmdbId, eps, versions)
         }
         val seriesCategories = r.list { r.str()!! }
+        onLibrary?.invoke(Snapshot(savedAt, sig, channels, channelGroups, movies, movieCategories, series, seriesCategories, emptyMap(), emptyMap()))
         val epg = HashMap<String, List<Programme>>()
         repeat(r.int()) {
             val k = r.str()!!

@@ -332,8 +332,12 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     val cat by repo.catalogue.collectAsState()
     val progressMap by repo.store.progress.collectAsState()
     val item = cat.movieByKey[key]
+    val libraryLoaded by repo.libraryLoaded.collectAsState()
     if (item == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("This film is no longer available.", size = 16.sp) }
+        // Opened from Continue Watching straight after start-up: wait for the library, then show it.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            T(if (libraryLoaded) "This film is no longer available." else "Loading your library…", size = 16.sp)
+        }
         return
     }
     val detail by produceState<MovieDetail?>(null, item.key) { value = repo.movieDetail(item) }
@@ -514,8 +518,12 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
     val cat by repo.catalogue.collectAsState()
     val progressMap by repo.store.progress.collectAsState()
     val item = cat.seriesByKey[key]
+    val libraryLoaded by repo.libraryLoaded.collectAsState()
     if (item == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("This series is no longer available.", size = 16.sp) }
+        // Opened from Continue Watching straight after start-up: wait for the library, then show it.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            T(if (libraryLoaded) "This series is no longer available." else "Loading your library…", size = 16.sp)
+        }
         return
     }
     var error by remember { mutableStateOf<String?>(null) }
