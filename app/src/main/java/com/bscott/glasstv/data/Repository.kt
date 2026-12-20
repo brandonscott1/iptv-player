@@ -1379,8 +1379,8 @@ class Repository(private val context: Context) {
     private val _tmdbLists = MutableStateFlow(TmdbLists())
     private val _tmdbRowsBusy = MutableStateFlow(false)
     val tmdbRowsBusy: StateFlow<Boolean> = _tmdbRowsBusy
-    private var matcherFor: Pair<List<VodItem>, List<SeriesItem>>? = null
-    private var matcher: LibraryMatcher? = null
+    @Volatile private var matcherFor: Pair<List<VodItem>, List<SeriesItem>>? = null
+    @Volatile private var matcher: LibraryMatcher? = null
 
     /** Title lookups over a library are costly to build: keep the last few and share them. */
     @Volatile private var matchers: List<Pair<Pair<List<VodItem>, List<SeriesItem>>, LibraryMatcher>> = emptyList()
@@ -1388,6 +1388,8 @@ class Repository(private val context: Context) {
     /** Frees what can be rebuilt on demand (title-matching indexes over the whole library). */
     fun trimMemory() {
         matchers = emptyList()
+        matcher = null
+        matcherFor = null
     }
 
     private fun matcherOf(cat: Catalogue): LibraryMatcher {
@@ -1402,7 +1404,8 @@ class Repository(private val context: Context) {
     /** Rows matched against what this profile can see (hidden categories/languages respected). */
     val tmdbRows: StateFlow<TmdbRows> = combine(_tmdbLists, visible) { lists, cat ->
         if (lists.defs.isEmpty() || (cat.movies.isEmpty() && cat.series.isEmpty())) return@combine TmdbRows(updatedAt = lists.updatedAt)
-        val m = if (matcherFor?.first === cat.movies && matcherFor?.second === cat.series) matcher!!
+        val cached = matcher
+        val m = if (cached != null && matcherFor?.first === cat.movies && matcherFor?.second === cat.series) cached
         else matcherOf(cat).also { matcher = it; matcherFor = cat.movies to cat.series }
         buildTmdbRows(lists, m)
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, TmdbRows())
