@@ -976,7 +976,7 @@ class Repository(private val context: Context) {
         val now = System.currentTimeMillis()
         val parser = XmltvParser(
             from = now - 6 * XtreamClient.HOUR,
-            to = now + 36 * XtreamClient.HOUR,
+            to = now + 24 * XtreamClient.HOUR, // a day ahead (was 36h): the guide is the biggest thing in memory after the library
             wantedIds = channels.flatMap { ch -> ch.epgIds.map { it.lowercase() } }.toHashSet(),
             wantedNames = channels.map { it.key }.toHashSet(),
         )
@@ -1383,14 +1383,19 @@ class Repository(private val context: Context) {
     private var matcher: LibraryMatcher? = null
 
     /** Title lookups over a library are costly to build: keep the last few and share them. */
-    private val matchers = ArrayList<Pair<Pair<List<VodItem>, List<SeriesItem>>, LibraryMatcher>>()
+    @Volatile private var matchers: List<Pair<Pair<List<VodItem>, List<SeriesItem>>, LibraryMatcher>> = emptyList()
 
-    @Synchronized
+    /** Frees what can be rebuilt on demand (title-matching indexes over the whole library). */
+    fun trimMemory() {
+        matchers = emptyList()
+    }
+
     private fun matcherOf(cat: Catalogue): LibraryMatcher {
+        // Lock-free cache (an immutable list swapped whole): trimMemory() is called from the
+        // interface thread and must never wait for a matcher being built.
         matchers.firstOrNull { it.first.first === cat.movies && it.first.second === cat.series }?.let { return it.second }
         val m = LibraryMatcher(cat)
-        matchers.add(0, (cat.movies to cat.series) to m)
-        while (matchers.size > 2) matchers.removeAt(matchers.size - 1)
+        matchers = (listOf((cat.movies to cat.series) to m) + matchers).take(2)
         return m
     }
 

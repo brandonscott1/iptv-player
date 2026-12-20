@@ -88,6 +88,9 @@ class XmltvParser(
         }
     }
 
+    private val pool = HashMap<String, String>()
+    private fun shared(s: String): String = pool.getOrPut(s) { s }
+
     private fun readProgramme(p: XmlPullParser, into: MutableMap<String, MutableList<Programme>>) {
         val start = XmltvTime.parse(p.getAttributeValue(null, "start"))
         val stop = XmltvTime.parse(p.getAttributeValue(null, "stop"))
@@ -104,13 +107,14 @@ class XmltvParser(
             if (keep && e == XmlPullParser.START_TAG) {
                 when (p.name) {
                     "title" -> if (title == null) title = safeText(p)
-                    "desc" -> if (desc == null) desc = safeText(p)?.let { if (it.length > 280) it.take(277) + "…" else it }
+                    "desc" -> if (desc == null) desc = safeText(p)?.let { if (it.length > 200) it.take(197) + "…" else it }
                 }
             }
         }
         if (keep) {
             into.getOrPut(channel!!) { ArrayList() }
-                .add(Programme(start!!, stop!!, title?.trim().orEmpty().ifEmpty { "Untitled" }, desc?.trim()))
+                // Same titles/descriptions repeat across channels and days: keep one copy of each.
+                .add(Programme(start!!, stop!!, shared(title?.trim().orEmpty().ifEmpty { "Untitled" }), desc?.trim()?.let { shared(it) }))
         }
     }
 

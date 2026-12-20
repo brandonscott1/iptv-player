@@ -65,6 +65,7 @@ class GlassApp : Application(), ImageLoaderFactory {
         /** Drops decoded posters/backdrops from memory (they reload from disk when needed). */
         fun freeImageMemory() {
             runCatching { coil.Coil.imageLoader(instance).memoryCache?.clear() }
+            runCatching { instance.repository.trimMemory() }
         }
 
         lateinit var instance: GlassApp

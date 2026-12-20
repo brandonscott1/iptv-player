@@ -63,8 +63,24 @@ class PlayerController(context: Context) {
 
     val player: ExoPlayer = ExoPlayer.Builder(
         context,
+        object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+            // A longer sound buffer (0.75-1.5s instead of ~0.25s): a brief hiccup elsewhere in the
+            // app no longer runs the sound dry, which also stalls the picture.
+            override fun buildAudioSink(
+                context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioTrackBufferSizeProvider(
+                        androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
+                            .setMinPcmBufferDurationUs(750_000)
+                            .setMaxPcmBufferDurationUs(1_500_000)
+                            .build(),
+                    )
+                    .build()
         // If the hardware decoder can't start (busy, or an odd stream), try the next one instead of failing.
-        androidx.media3.exoplayer.DefaultRenderersFactory(context).setEnableDecoderFallback(true),
+        }.setEnableDecoderFallback(true),
     )
         .setLoadControl(
             DefaultLoadControl.Builder()
