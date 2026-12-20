@@ -122,6 +122,7 @@ class PlayerController(context: Context) {
     private var resumeOnForeground = false
 
     init {
+        player.addAnalyticsListener(PlaybackStats.listener)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
@@ -190,11 +191,13 @@ class PlayerController(context: Context) {
     }
 
     fun playLive(id: String, title: String, sources: List<StreamSource>) {
+        PlaybackStats.reset()
         if (_session.value?.id == id && _session.value?.status != Status.FAILED && player.playbackState != Player.STATE_IDLE) return
         start(Session(id, title, live = true, sources = sources, index = 0, status = Status.LOADING), 0L)
     }
 
     fun playVod(id: String, title: String, sources: List<StreamSource>, startMs: Long) {
+        PlaybackStats.reset()
         start(Session(id, title, live = false, sources = sources, index = 0, status = Status.LOADING), startMs)
     }
 

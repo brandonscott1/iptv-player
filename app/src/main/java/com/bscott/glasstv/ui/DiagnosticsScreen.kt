@@ -65,8 +65,12 @@ fun DiagnosticsScreen(nav: Navigator) {
             val smooth = produceState<Int?>(null) { while (true) { value = com.bscott.glasstv.data.Smoothness.slowPercent(); kotlinx.coroutines.delay(2_000) } }.value
             Line("Smoothness", smooth?.let { "$it% slow frames in the last minute" + if (it <= 5) " · good" else if (it <= 15) " · a bit choppy" else " · laggy" } ?: "Move around the app to measure")
             Line("Background work", if (com.bscott.glasstv.data.Background.paused) "Paused (remote in use, playing, or memory tight)" else "Running (low priority)")
-            val rt = Runtime.getRuntime()
-            Line("Memory", "%d of %d MB in use".format((rt.totalMemory() - rt.freeMemory()) / 1_048_576, rt.maxMemory() / 1_048_576))
+            val ps = com.bscott.glasstv.player.PlaybackStats
+            ps.summary()?.let { Line("Playback", it) }
+            if (ps.video.isNotEmpty()) Line("Video", ps.video + if (ps.videoDecoder.isNotEmpty()) " · " + ps.videoDecoder else "")
+            if (ps.audio.isNotEmpty()) Line("Sound", ps.audio + if (ps.audioDecoder.isNotEmpty()) " · " + ps.audioDecoder else "")
+            val mode = (androidx.compose.ui.platform.LocalContext.current as? android.app.Activity)?.window?.decorView?.display?.mode
+            mode?.let { Line("TV mode", "%d×%d @ %.3f Hz".format(it.physicalWidth, it.physicalHeight, it.refreshRate)) }
             Line("TMDB", tmdb)
         }
         Section("Library") {
