@@ -814,6 +814,8 @@ class Repository(private val context: Context) {
             return
         }
         val hadLibrary = _catalogue.value.channels.isNotEmpty()
+        // An update of a library you already have never runs alongside playback (memory).
+        if (hadLibrary) Background.awaitNoPlayback()
         _catalogue.update { it.copy(loading = !hadLibrary, status = if (hadLibrary) "Updating…" else "Loading channels…", errors = emptyList()) }
 
         val errors = ArrayList<String>()
@@ -869,6 +871,8 @@ class Repository(private val context: Context) {
 
         val channels = withCleanLogos(ChannelMatcher.merge(liveByProvider))
         val groups = channels.mapNotNull { it.group }.distinct()
+        // Merging is the memory-heavy part: if something started playing meanwhile, wait.
+        if (hadLibrary) Background.awaitNoPlayback()
         val old = _catalogue.value
         // A refresh that couldn't fetch films/series keeps the ones you already had, instead of
         // replacing your library with nothing (and saving that).
@@ -895,6 +899,7 @@ class Repository(private val context: Context) {
             epg = if (old.channels.isNotEmpty()) old.epg else emptyMap(),
         )
         enrichInBackground(_catalogue.value)
+        if (hadLibrary) Background.awaitNoPlayback()
         loadEpg(providers, channels, force)
     }
 
@@ -1385,7 +1390,7 @@ class Repository(private val context: Context) {
         matchers.firstOrNull { it.first.first === cat.movies && it.first.second === cat.series }?.let { return it.second }
         val m = LibraryMatcher(cat)
         matchers.add(0, (cat.movies to cat.series) to m)
-        while (matchers.size > 3) matchers.removeAt(matchers.size - 1)
+        while (matchers.size > 2) matchers.removeAt(matchers.size - 1)
         return m
     }
 

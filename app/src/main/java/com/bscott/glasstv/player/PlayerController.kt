@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import com.bscott.glasstv.GlassApp
 
 /**
  * One ExoPlayer for the whole app, with multi-provider failover:
@@ -68,9 +69,9 @@ class PlayerController(context: Context) {
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
-                // At most ~80 MB of video waiting in memory (the default allows ~130 MB, which on a
-                // Fire Stick pushes the rest of Halo into constant garbage collection).
-                .setTargetBufferBytes(80 * 1024 * 1024)
+                // At most ~48 MB of video waiting in memory (still 15-40s for most streams). The
+                // default ~130 MB doesn't fit next to a big library in the Stick's 384 MB.
+                .setTargetBufferBytes(48 * 1024 * 1024)
                 .build()
         )
         .build()
@@ -91,6 +92,28 @@ class PlayerController(context: Context) {
     fun notify(message: String) { _notices.tryEmit(message) }
 
     private var stallJob: Job? = null
+
+    init {
+        // Memory guard while something plays: drop cached posters (not needed full-screen) and log
+        // it, so the picture never has to fight the rest of the app for memory.
+        scope.launch {
+            var warnedAt = 0L
+            while (true) {
+                kotlinx.coroutines.delay(10_000)
+                if (_session.value == null) continue
+                val rt = Runtime.getRuntime()
+                val used = rt.totalMemory() - rt.freeMemory()
+                if (used > rt.maxMemory() * 0.80) {
+                    GlassApp.freeImageMemory()
+                    val now = System.currentTimeMillis()
+                    if (now - warnedAt > 60_000) {
+                        warnedAt = now
+                        com.bscott.glasstv.data.Diag.log("Memory", "High during playback: ${used / 1_048_576} of ${rt.maxMemory() / 1_048_576} MB – cleared cached pictures")
+                    }
+                }
+            }
+        }
+    }
 
     /** The user agent that last worked for a provider (persisted by the app). */
     var savedUserAgent: (providerId: String) -> String? = { null }
@@ -192,12 +215,14 @@ class PlayerController(context: Context) {
 
     fun playLive(id: String, title: String, sources: List<StreamSource>) {
         PlaybackStats.reset()
+        GlassApp.freeImageMemory()
         if (_session.value?.id == id && _session.value?.status != Status.FAILED && player.playbackState != Player.STATE_IDLE) return
         start(Session(id, title, live = true, sources = sources, index = 0, status = Status.LOADING), 0L)
     }
 
     fun playVod(id: String, title: String, sources: List<StreamSource>, startMs: Long) {
         PlaybackStats.reset()
+        GlassApp.freeImageMemory()
         start(Session(id, title, live = false, sources = sources, index = 0, status = Status.LOADING), startMs)
     }
 

@@ -45,6 +45,23 @@ object Background {
         }
     }
 
+    /** True while a video or channel is open in the player (loading or playing). */
+    fun playbackActive(): Boolean =
+        GlassApp.playback.session.value?.let { it.status != PlayerController.Status.FAILED } == true
+
+    /**
+     * Library refreshes (re-downloading and re-merging every channel, film, series and the guide)
+     * briefly need a second copy of the whole library in memory. On a big provider that's more
+     * than the Fire Stick can spare next to a playing video, so they wait until playback stops.
+     */
+    suspend fun awaitNoPlayback() {
+        var logged = false
+        while (playbackActive()) {
+            if (!logged) { Diag.log("Library", "Update waiting until playback stops"); logged = true }
+            delay(5_000)
+        }
+    }
+
     /** Pause between batches: slower while something is playing. */
     fun pace(): Long =
         if (GlassApp.playback.session.value?.status == PlayerController.Status.PLAYING) 1_500 else 600

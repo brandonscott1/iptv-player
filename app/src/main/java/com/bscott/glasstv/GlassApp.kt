@@ -43,7 +43,8 @@ class GlassApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient(Net.client)
-        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.15).build() }
+        // 10% of the app's memory for decoded posters (it was 15%; the library needs the room).
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.10).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(150L * 1024 * 1024).build() }
         .crossfade(false)
         // Photos/artwork without transparency decode at half the memory (and faster) on the Fire Stick.
@@ -51,7 +52,21 @@ class GlassApp : Application(), ImageLoaderFactory {
         .respectCacheHeaders(false)
         .build()
 
+    /** Android says memory is running low: let go of decoded pictures first. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            freeImageMemory()
+            com.bscott.glasstv.data.Diag.log("Memory", "Android asked Halo to free memory (level $level) – cleared cached pictures")
+        }
+    }
+
     companion object {
+        /** Drops decoded posters/backdrops from memory (they reload from disk when needed). */
+        fun freeImageMemory() {
+            runCatching { coil.Coil.imageLoader(instance).memoryCache?.clear() }
+        }
+
         lateinit var instance: GlassApp
             private set
         val repo: Repository get() = instance.repository
