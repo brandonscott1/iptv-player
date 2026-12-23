@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.1 (builds 122+)
+
+### Playback
+- **Frame-rate matching for live TV:** live streams rarely state their frame rate, so Halo
+  measures it from the first frames (UK channels → 50 Hz). Films still use the file's own rate.
+- **Sleep timer** (30/60/90/120 min) in the film player and in a channel's options; a minute's
+  warning, then it pauses.
+- Memory fixes from 2.0.115–120: library updates wait until playback stops, a capped video buffer,
+  a longer sound buffer, and caches cleared when a video starts.
+
+### Finding things
+- **Programme reminders** from the Guide, with a "Watch / Dismiss" card a minute before.
+- **Ranked search:** exact names, then starts-with, then word matches, most popular first;
+  accents and punctuation ignored.
+- Titles written in capitals are tidied ("YOU CAN SEE EVERYTHING" → "You Can See Everything");
+  acronyms stay. Continue Watching uses clean names.
+
+### Start-up
+- The library appears before the guide finishes loading, and Home shows last time's carousel
+  straight away. Opening something too early waits for the library instead of "not available".
+- A failed or empty library refresh keeps the films and series you had.
+
 ## 2.0 (builds 103+)
 
 The first 2.x release: a full audit of the app for security, performance and reliability.
