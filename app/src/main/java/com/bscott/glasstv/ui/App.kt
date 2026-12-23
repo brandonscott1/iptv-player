@@ -188,6 +188,31 @@ fun GlassTvApp() {
             }
             // Top-right, under the clock: clear of the Live TV list and tab bar.
             NoticeHost(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV + 34.dp, end = G.SafeH).widthIn(max = 460.dp))
+            // Programme reminders set in the Guide: a minute before it starts, offer to switch.
+            var dueReminder by remember { mutableStateOf<com.bscott.glasstv.data.Store.Reminder?>(null) }
+            LaunchedEffect(Unit) {
+                if (com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+                val shown = HashSet<String>()
+                while (true) {
+                    val t = System.currentTimeMillis()
+                    val store = GlassApp.repo.store
+                    val list = store.reminders.value
+                    list.filter { it.start + 15 * 60_000 < t }.forEach { store.removeReminder(it.id) }
+                    if (dueReminder == null) {
+                        list.firstOrNull { it.start - 60_000 <= t && t < it.start + 10 * 60_000 && it.id !in shown }?.let {
+                            shown.add(it.id); dueReminder = it
+                        }
+                    }
+                    kotlinx.coroutines.delay(15_000)
+                }
+            }
+            dueReminder?.let { r ->
+                ReminderDialog(
+                    r,
+                    onWatch = { GlassApp.repo.store.removeReminder(r.id); dueReminder = null; nav.go(Route.Live(r.channelKey, showList = false)) },
+                    onDismiss = { GlassApp.repo.store.removeReminder(r.id); dueReminder = null },
+                )
+            }
             // A crash or freeze from last time: shown once so it can be reported.
             var lastProblem by remember { mutableStateOf(if (com.bscott.glasstv.PreviewMode.enabled) null else com.bscott.glasstv.data.Diag.takeLastProblem()) }
             lastProblem?.let { text -> ProblemDialog(text) { lastProblem = null } }
@@ -288,6 +313,26 @@ private fun ProblemDialog(text: String, onDismiss: () -> Unit) {
             T("Take a photo of this and send it over – it says exactly where it went wrong.", size = 12.sp, color = G.TextFaint, maxLines = 2)
             androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
             PillButton("OK", null, onDismiss, focusRequester = fr)
+        }
+    }
+}
+
+@Composable
+private fun ReminderDialog(r: com.bscott.glasstv.data.Store.Reminder, onWatch: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
+        androidx.compose.foundation.layout.Column(Modifier.widthIn(max = 640.dp).glass(corner = 22.dp).padding(28.dp)) {
+            val mins = ((r.start - System.currentTimeMillis()) / 60_000).toInt()
+            T(if (mins >= 1) "Starting in $mins min" else "Starting now", size = 13.sp, color = G.TextDim)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(4.dp))
+            T(r.title, size = 22.sp, weight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 2)
+            T(r.channelName, size = 14.sp, color = G.TextDim)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                PillButton("Watch", null, onWatch, focusRequester = fr)
+                PillButton("Dismiss", null, onDismiss)
+            }
         }
     }
 }

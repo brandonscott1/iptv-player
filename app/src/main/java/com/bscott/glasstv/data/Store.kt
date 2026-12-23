@@ -185,6 +185,38 @@ class Store(private val context: Context) {
         }.apply()
     }
 
+    // ---- Programme reminders (from the Guide). Kept on the TV, not per profile.
+    data class Reminder(val channelKey: String, val channelName: String, val start: Long, val title: String) {
+        val id get() = "$channelKey|$start"
+    }
+
+    private val _reminders = MutableStateFlow(loadReminders())
+    val reminders: StateFlow<List<Reminder>> = _reminders
+
+    private fun loadReminders(): List<Reminder> = runCatching {
+        val arr = JSONArray(global.getString("reminders", "[]"))
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Reminder(o.getString("ch"), o.optString("name"), o.getLong("start"), o.optString("title"))
+        }.filter { it.start > System.currentTimeMillis() - 15 * 60_000 }
+    }.getOrDefault(emptyList())
+
+    private fun saveReminders(list: List<Reminder>) {
+        _reminders.value = list
+        val arr = JSONArray()
+        list.forEach { r -> arr.put(JSONObject().apply { put("ch", r.channelKey); put("name", r.channelName); put("start", r.start); put("title", r.title) }) }
+        global.edit().putString("reminders", arr.toString()).apply()
+    }
+
+    /** Adds the reminder, or removes it if it's already set. Returns true if now set. */
+    fun toggleReminder(r: Reminder): Boolean {
+        val list = _reminders.value
+        return if (list.any { it.id == r.id }) { saveReminders(list.filterNot { it.id == r.id }); false }
+        else { saveReminders((list + r).sortedBy { it.start }.take(100)); true }
+    }
+
+    fun removeReminder(id: String) = saveReminders(_reminders.value.filterNot { it.id == id })
+
     var lastChannelKey: String?
         get() = prefs.getString("lastChannel", null)
         set(v) { prefs.edit().putString("lastChannel", v).apply() }

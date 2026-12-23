@@ -111,6 +111,8 @@ fun GuideScreen(nav: Navigator) {
     }
 
     val scope = rememberCoroutineScope()
+    val reminderList by repo.store.reminders.collectAsState()
+    val reminderIds = remember(reminderList) { reminderList.mapTo(HashSet()) { it.id } }
     fun open(ch: Channel, p: Programme?) {
         val t = System.currentTimeMillis()
         when {
@@ -129,7 +131,10 @@ fun GuideScreen(nav: Navigator) {
                     )
                 )
             }
-            else -> notice = "${p.title} starts at ${hhmm(p.start)}"
+            else -> {
+                val set = repo.store.toggleReminder(com.bscott.glasstv.data.Store.Reminder(ch.key, ch.name, p.start, p.title))
+                notice = if (set) "Reminder set – Halo will let you know when ${p.title} starts (${hhmm(p.start)})" else "Reminder removed"
+            }
         }
     }
 
@@ -137,7 +142,7 @@ fun GuideScreen(nav: Navigator) {
         TabBar(Tab.Guide, nav)
         Spacer(Modifier.height(14.dp))
 
-        DetailsPanel(selected, notice, now)
+        DetailsPanel(selected, notice, now, reminderIds)
 
         CategoryChips(
             listOf("All", "Favourites") + cat.channelGroups.filter { it != "All" && it != "Favourites" },
@@ -221,7 +226,7 @@ fun GuideScreen(nav: Navigator) {
 }
 
 @Composable
-private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, now: Long) {
+private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, now: Long, reminderIds: Set<String> = emptySet()) {
     Row(
         Modifier.fillMaxWidth().height(84.dp).padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -237,6 +242,10 @@ private fun DetailsPanel(selected: Pair<Channel, Programme?>?, notice: String?, 
             T(notice ?: p?.desc ?: "", size = 12.sp, color = if (notice != null) G.Accent else G.Text, maxLines = 2)
             if (notice == null && ch != null && p != null && p.end <= now) {
                 T(if (ch.catchup) "OK  Watch from the start (catch-up)" else "Catch-up isn't available on this channel", size = 11.sp, color = G.TextDim)
+            }
+            if (notice == null && ch != null && p != null && p.start > now) {
+                val has = reminderIds.contains("${ch.key}|${p.start}")
+                T(if (has) "OK  Remove reminder" else "OK  Remind me when it starts", size = 11.sp, color = G.TextDim)
             }
         }
         if (ch != null) {
