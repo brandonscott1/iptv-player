@@ -139,7 +139,7 @@ fun CollectionScreen(nav: Navigator, id: Int) {
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        T("${i + 1}. ${com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(m.name)}", size = 12.sp, weight = FontWeight.Medium, maxLines = 1)
+                        T("${i + 1}. ${com.bscott.glasstv.data.ChannelMatcher.displayTitle(m.name)}", size = 12.sp, weight = FontWeight.Medium, maxLines = 1)
                         T(listOfNotNull(m.year, if (p?.watched == true) "Watched" else null).joinToString(" · "), size = 11.sp, color = G.TextDim)
                     }
                 }

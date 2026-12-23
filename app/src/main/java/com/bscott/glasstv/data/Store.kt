@@ -473,7 +473,7 @@ class Store(private val context: Context) {
 
     fun saveProgress(p: WatchProgress) {
         val map = _progress.value.toMutableMap()
-        map[p.key] = p
+        map[p.key] = p.copy(title = ChannelMatcher.displayTitle(p.title))
         val trimmed = map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.key }
         _progress.value = trimmed
         // Called every 15s during playback: build the JSON off the main thread, in order.
@@ -502,7 +502,7 @@ class Store(private val context: Context) {
                 WatchProgress(
                     key = o.optString("key"),
                     kind = o.optString("kind"),
-                    title = o.optString("title"),
+                    title = ChannelMatcher.displayTitle(o.optString("title")),
                     subtitle = o.optString("subtitle"),
                     image = o.optString("image").ifBlank { null },
                     positionMs = o.optLong("pos"),

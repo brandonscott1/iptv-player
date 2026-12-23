@@ -761,7 +761,7 @@ private fun RateButton(id: String, title: String, pill: Boolean) {
     if (pill) PillButton(label, icon, { open = true }) else ActionButton(label, icon, { open = true })
     if (open) {
         OptionsDialog(
-            title = "Rate ${com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(title)}",
+            title = "Rate ${com.bscott.glasstv.data.ChannelMatcher.displayTitle(title)}",
             subtitle = "Ratings shape your recommendations. Only this profile sees them.",
             options = listOfNotNull(
                 MenuOption(if (r > 0) "I like this  ✓" else "I like this", Icons.Filled.ThumbUp) { store.rate(id, 1) },

@@ -149,6 +149,9 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
         }
     }
 
+    // Live TV is mostly 25/50 fps in the UK: match the TV to each channel (measured, as live
+    // streams rarely say). Switching only happens when a channel's rate differs from the last.
+    MatchFrameRate(playback.player, session?.id, pauseWhileSwitching = false)
     LaunchedEffect(current?.key) {
         current?.let { repo.requestShortEpg(it) }
         // While flicking through channels, only start the one you stop on.

@@ -113,4 +113,17 @@ class CoreTest {
         assertFalse(part.exists())          // abandoned download
         dir.deleteRecursively()
     }
+
+    @Test fun measuredFrameRates() {
+        fun gaps(us: Long, n: Int = 60) = List(n) { us }
+        assertEquals(25f, FrameRateMatch.fromGaps(gaps(40_000)))           // UK TV
+        assertEquals(50f, FrameRateMatch.fromGaps(gaps(20_000)))           // UK sport/news 50p
+        assertEquals(23.976f, FrameRateMatch.fromGaps(gaps(41_708)))       // film
+        assertEquals(29.97f, FrameRateMatch.fromGaps(gaps(33_367)))        // US TV
+        assertEquals(59.94f, FrameRateMatch.fromGaps(gaps(16_683)))
+        // A few odd gaps (a dropped frame, a jump) don't change the answer.
+        assertEquals(25f, FrameRateMatch.fromGaps(gaps(40_000) + listOf(80_000L, 120_000L, 5_000L)))
+        assertEquals(-1f, FrameRateMatch.fromGaps(gaps(40_000, 5)))         // not enough frames
+        assertEquals(-1f, FrameRateMatch.fromGaps(gaps(37_000)))           // 27 fps isn't a real rate
+    }
 }

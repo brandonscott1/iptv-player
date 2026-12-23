@@ -223,7 +223,8 @@ fun HomeScreen(nav: Navigator) {
                     val left = shortLeft(w.positionMs, w.durationMs)
                     WideCard(
                         image = art.image ?: w.image, logo = art.logo, titleOnArt = art.needsTitle || !art.resolved,
-                        title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(w.title), subtitle = "",
+                        title = (if (tv) cat.seriesByKey[w.refKey]?.name else cat.movieByKey[w.refKey]?.name)
+                            ?: com.bscott.glasstv.data.ChannelMatcher.displayTitle(w.title), subtitle = "",
                         progress = w.fraction, right = if (tv && w.season > 0) "S${w.season}, E${w.episode} · $left" else left,
                         caption = false, onLongClick = { cwOptions = w },
                     ) { openProgress(nav, cat, w) }
@@ -236,7 +237,7 @@ fun HomeScreen(nav: Navigator) {
                     val art = wideArt(rememberTitled(true, s.tmdbId ?: tmdb[s.key]?.id), ep.image ?: s.backdrop ?: s.cover)
                     WideCard(
                         image = art.image ?: ep.image ?: s.backdrop, logo = art.logo, titleOnArt = art.needsTitle || !art.resolved,
-                        title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(s.name), subtitle = "",
+                        title = s.name, subtitle = "",
                         right = "S${ep.season}, E${ep.episode}", caption = false, onLongClick = { upOptions = u },
                     ) {
                         nav.go(
@@ -299,7 +300,7 @@ fun HomeScreen(nav: Navigator) {
     }
     cwOptions?.let { w ->
         OptionsDialog(
-            title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(w.title),
+            title = com.bscott.glasstv.data.ChannelMatcher.displayTitle(w.title),
             subtitle = if (w.kind == "episode" && w.season > 0) "Series ${w.season}, episode ${w.episode}" else null,
             options = listOf(
                 MenuOption("Remove from Continue Watching", androidx.compose.material.icons.Icons.Outlined.VisibilityOff) {
@@ -314,7 +315,7 @@ fun HomeScreen(nav: Navigator) {
     }
     upOptions?.let { u ->
         OptionsDialog(
-            title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(u.series.name),
+            title = com.bscott.glasstv.data.ChannelMatcher.displayTitle(u.series.name),
             subtitle = "Up next: series ${u.episode.season}, episode ${u.episode.episode}",
             options = listOf(
                 MenuOption("Remove from Up Next", androidx.compose.material.icons.Icons.Outlined.VisibilityOff) {

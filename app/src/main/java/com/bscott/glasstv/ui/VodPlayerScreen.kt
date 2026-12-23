@@ -328,25 +328,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     // ---- Match frame rate: switch the TV's refresh rate to the video's (24p films at 23.976 Hz
     // instead of 60 Hz) so motion doesn't judder. The TV blanks for a moment, so playback
     // pauses while it switches. Back to the normal mode when the player closes.
-    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
-    LaunchedEffect(req.progressKey) {
-        if (activity == null || !GlassApp.repo.store.matchFrameRate || com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
-        var fps = -1f
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < 20_000) {
-            fps = exo.videoFormat?.frameRate ?: -1f
-            if (fps > 1f) break
-            delay(250)
-        }
-        if (fps <= 1f) return@LaunchedEffect
-        if (FrameRateMatch.switchTo(activity, fps)) {
-            val wasPlaying = exo.playWhenReady
-            exo.pause()
-            delay(2_500)
-            if (wasPlaying && scrubTo == null) exo.play()
-        }
-    }
-    DisposableEffect(Unit) { onDispose { activity?.let { FrameRateMatch.reset(it) } } }
+    MatchFrameRate(exo, req.progressKey, pauseWhileSwitching = true)
 
     val fr = remember { FocusRequester() }
     val buttonsFr = remember { FocusRequester() }
@@ -368,7 +350,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         if (timingOpen) timingSeen = true
         else if (timingSeen) { withFrameNanos { }; requestFocusSafely(iconsFr) }
     }
-    val title = com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(req.title)
+    val title = com.bscott.glasstv.data.ChannelMatcher.displayTitle(req.title)
     // "Skip intro"/"Skip recap" while inside one (until 1.5s before its end).
     val skipOffer: Pair<String, com.bscott.glasstv.data.Segment>? = segments?.let { s ->
         listOfNotNull(s.recap?.let { "Skip recap" to it }, s.intro?.let { "Skip intro" to it })
@@ -841,7 +823,7 @@ private fun kidsPicks(nav: Navigator, req: PlayRequest, nextAfterEnd: com.bscott
         val watched = progress.values.filter { it.watched }.mapTo(HashSet()) { it.refKey }
         if (req.kind == "episode") {
             cat.series.asSequence().filter { it.key != req.refKey }.take(5).forEach { s ->
-                out.add(KidsPick("s" + s.key, tmdb[s.key]?.backdrop ?: s.backdrop ?: s.cover, tmdb[s.key]?.logo, com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(s.name), null) {
+                out.add(KidsPick("s" + s.key, tmdb[s.key]?.backdrop ?: s.backdrop ?: s.cover, tmdb[s.key]?.logo, com.bscott.glasstv.data.ChannelMatcher.displayTitle(s.name), null) {
                     nav.replace(Route.KidsSeries(s.key))
                 })
             }
@@ -849,7 +831,7 @@ private fun kidsPicks(nav: Navigator, req: PlayRequest, nextAfterEnd: com.bscott
             val here = cat.movieByKey[req.refKey]
             (cat.movies.filter { it.category == here?.category } + cat.movies).asSequence()
                 .filter { it.key != req.refKey && it.key !in watched }.distinctBy { it.key }.take(5).forEach { m ->
-                    out.add(KidsPick("m" + m.key, tmdb[m.key]?.backdrop ?: m.backdrop ?: m.poster, tmdb[m.key]?.logo, com.bscott.glasstv.data.ChannelMatcher.cleanVodTitle(m.name), m.year) {
+                    out.add(KidsPick("m" + m.key, tmdb[m.key]?.backdrop ?: m.backdrop ?: m.poster, tmdb[m.key]?.logo, com.bscott.glasstv.data.ChannelMatcher.displayTitle(m.name), m.year) {
                         nav.replace(Route.Play(kidsFilmRequest(m, progress["m:${m.key}"], tmdb[m.key]?.backdrop)))
                     })
                 }
@@ -913,8 +895,70 @@ private fun clockTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+/**
+ * Match frame rate for whatever is playing: switches the TV's refresh rate to suit the video
+ * (24p films at 23.976 Hz, UK TV at 50 Hz) so motion doesn't judder. The frame rate comes from
+ * the file when it says; otherwise (most live TV streams) it's measured from the first frames.
+ * Back to the normal mode when the screen closes.
+ */
+@Composable
+fun MatchFrameRate(exo: androidx.media3.exoplayer.ExoPlayer, key: Any?, pauseWhileSwitching: Boolean) {
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    LaunchedEffect(key) {
+        if (key == null || activity == null || !GlassApp.repo.store.matchFrameRate || com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+        var fps = -1f
+        val start = System.currentTimeMillis()
+        // Wait for the video to start (up to 20s), taking the file's own frame rate if it gives one.
+        while (System.currentTimeMillis() - start < 20_000) {
+            fps = exo.videoFormat?.frameRate ?: -1f
+            if (fps > 1f || exo.playbackState == androidx.media3.common.Player.STATE_READY && exo.isPlaying) break
+            delay(250)
+        }
+        if (fps <= 1f && exo.videoFormat != null) fps = FrameRateMatch.measure(exo)
+        if (fps <= 1f) return@LaunchedEffect
+        if (FrameRateMatch.switchTo(activity, fps) && pauseWhileSwitching) {
+            val wasPlaying = exo.playWhenReady
+            exo.pause()
+            delay(2_500)
+            if (wasPlaying) exo.play()
+        }
+    }
+    DisposableEffect(Unit) { onDispose { activity?.let { FrameRateMatch.reset(it) } } }
+}
+
 /** Picks the TV mode (same resolution) whose refresh rate is a whole multiple of the video's frame rate. */
 object FrameRateMatch {
+    private val STANDARD = floatArrayOf(23.976f, 24f, 25f, 29.97f, 30f, 47.952f, 48f, 50f, 59.94f, 60f)
+
+    /** Rounds a measured rate to the broadcast/film rate it must be (within 1.5%), or -1. */
+    fun snap(measured: Float): Float = STANDARD.minByOrNull { kotlin.math.abs(it - measured) }
+        ?.takeIf { kotlin.math.abs(it - measured) / it < 0.015f } ?: -1f
+
+    /** Frame rate from frame timestamps: [gapsUs] between consecutive frames (median, so stray gaps don't count). */
+    fun fromGaps(gapsUs: List<Long>): Float {
+        val g = gapsUs.filter { it in 8_000L..60_000L }.sorted()
+        if (g.size < 20) return -1f
+        return snap(1_000_000f / g[g.size / 2])
+    }
+
+    /** Watches ~2 seconds of frames for streams that don't state their frame rate (most live TV). */
+    suspend fun measure(exo: androidx.media3.exoplayer.ExoPlayer): Float {
+        val times = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+        val listener = androidx.media3.exoplayer.video.VideoFrameMetadataListener { presentationTimeUs, _, _, _ ->
+            if (times.size < 80) times.add(presentationTimeUs)
+        }
+        exo.setVideoFrameMetadataListener(listener)
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(6_000) { while (times.size < 80) delay(100) }
+        } finally {
+            exo.clearVideoFrameMetadataListener(listener)
+        }
+        val sorted = times.toList().sorted()
+        val fps = fromGaps(sorted.zipWithNext { a, b -> b - a })
+        if (fps > 0) com.bscott.glasstv.data.Diag.log("Playback", "Measured frame rate: %.3f fps".format(fps))
+        return fps
+    }
+
     /** Whether [refresh] Hz shows [fps] video without judder (a whole multiple, within 0.05%: 24 ≠ 23.976). */
     fun matches(refresh: Float, fps: Float): Boolean {
         if (fps <= 1f || refresh <= 1f) return false

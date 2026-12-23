@@ -54,7 +54,7 @@ object ChannelMatcher {
 
     // Streaming-service tags providers put in front of titles: "P+ - Tulsa King", "D+ | Andor",
     // "NF: Wednesday", "AMZ - Reacher", "ATV+ - Severance".
-    private const val SERVICE = "(?:[a-z]{1,4}\\+|nf|nflx|netflix|amz|amzn|amazon|prime|hbo|hbomax|max|atv|apple|appletv|dsnp|disney|pmtp|paramount|pcok|peacock|hulu|sky|now|bbc|itv|c4|ch4|stan|starz|showtime|sho|crav|britbox|mubi|bet\\+)"
+    private const val SERVICE = "(?:[a-z]{1,4}\\+|nf|nflx|netflix|amz|amzn|amazon|prime|hbo|hbomax|max|atv|apple|appletv|dsnp|disney|pmtp|paramount|pcok|peacock|hulu|sky|now|bbc|itv|c4|ch4|stan|starz|showtime|sho|shwt|crav|britbox|mubi|bet\\+)"
     private val servicePrefix = Regex("^\\s*(?:\\[$SERVICE]|\\($SERVICE\\)|$SERVICE(?:\\s*[-:|▸•]\\s+|\\s+[-:|▸•]\\s*))\\s*", RegexOption.IGNORE_CASE)
     private val trailingYear = Regex("\\s*[\\(\\[]\\s*(?:19|20)\\d{2}\\s*[\\)\\]]\\s*$")
     private val trailingTag = Regex("\\s*[\\(\\[]\\s*(?:us|usa|uk|gb|au|ca|ie|nz|en|eng|multi|sub|subs|dub|4k|uhd|fhd|hd|sd)\\s*[\\)\\]]\\s*$", RegexOption.IGNORE_CASE)
@@ -85,7 +85,48 @@ object ChannelMatcher {
             s = trailingDashYear.replace(s, "")
         }
         s = s.trim().trimEnd('-', '|', ':', '•').trim()
+        s = unshout(s)
         return s.ifEmpty { name.trim() }
+    }
+
+    /** Short all-caps words that are real acronyms and stay in capitals. */
+    private val ACRONYMS = setOf(
+        "NCIS", "CSI", "FBI", "CIA", "NYPD", "LAPD", "SVU", "USA", "UK", "US", "BBC", "ITV", "HBO", "MTV",
+        "WWE", "UFC", "NFL", "NBA", "NHL", "MLB", "F1", "TV", "DC", "UFO", "SAS", "MI5", "MI6", "AI", "II",
+        "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII", "XIII", "DNA", "SWAT", "JAG", "LA", "NY", "OK",
+        "QI", "RV", "VIP", "BMX", "WWII", "WWI", "XL", "XXX", "UK's", "EP", "DIY",
+    )
+    private val SMALL = setOf("a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to", "vs")
+
+    /**
+     * "YOU CAN SEE EVERYTHING" → "You Can See Everything": providers that shout their titles.
+     * Only for titles written entirely in capitals; acronyms (NCIS, FBI) and roman numerals stay.
+     */
+    fun unshout(title: String): String {
+        val letters = title.filter { it.isLetter() }
+        if (letters.length < 4 || letters.any { it.isLowerCase() }) return title
+        val words = title.split(' ')
+        if (words.size == 1 && title.length <= 4) return title // "NCIS", "LOST"? keep short single words
+        return words.mapIndexed { i, w ->
+            val core = w.trim { !it.isLetterOrDigit() }
+            when {
+                core.isEmpty() -> w
+                core in ACRONYMS || core.any { it.isDigit() } -> w
+                i > 0 && core.lowercase() in SMALL -> w.lowercase()
+                else -> {
+                    // Capitalise after apostrophes/hyphens too ("SPIDER-MAN" → "Spider-Man", but "DON'T" → "Don't").
+                    val lower = w.lowercase()
+                    val sb = StringBuilder(lower)
+                    var start = true
+                    for (k in sb.indices) {
+                        val c = sb[k]
+                        if (c.isLetter()) { if (start) sb.setCharAt(k, c.uppercaseChar()); start = false }
+                        else if (c == '-' || c == '.' || c == ':' || c == '(' || c == '/') start = true
+                    }
+                    sb.toString()
+                }
+            }
+        }.joinToString(" ")
     }
 
     /** Removes provider prefixes like "UK: " so names look clean on screen. */

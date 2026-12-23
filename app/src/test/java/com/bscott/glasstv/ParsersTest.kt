@@ -300,4 +300,19 @@ class ParsersTest {
         assertEquals("2.0", d("2.0"))
         assertEquals("1917", d("1917"))
     }
+
+    @Test
+    fun shoutingTitles() {
+        val d = ChannelMatcher::displayTitle
+        assertEquals("You Can See Everything", d("YOU CAN SEE EVERYTHING"))
+        assertEquals("Dexter", d("SHWT - DEXTER"))
+        assertEquals("NCIS", d("D+ - NCIS (2003) (US)"))
+        assertEquals("Spider-Man: No Way Home", d("SPIDER-MAN: NO WAY HOME"))
+        assertEquals("CSI: Miami", d("CSI: MIAMI"))
+        assertEquals("Rocky IV", d("ROCKY IV"))
+        assertEquals("Lord of the Rings", d("LORD OF THE RINGS"))
+        assertEquals("Oppenheimer", d("Oppenheimer"))           // already fine: untouched
+        assertEquals("iCarly", d("iCarly"))
+        assertEquals("LOST", d("LOST"))                         // short single word: could be an acronym
+    }
 }

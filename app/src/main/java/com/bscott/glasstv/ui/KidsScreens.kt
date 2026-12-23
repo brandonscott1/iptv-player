@@ -352,7 +352,7 @@ fun KidsHomeScreen(nav: Navigator) {
             is KidsItem.Show -> {
                 val s = item.s
                 val art = wideArt(rememberTitled(true, s.tmdbId ?: tmdb[s.key]?.id), s.backdrop ?: s.cover)
-                KidsTile(art.image ?: s.cover, art.logo, ChannelMatcher.cleanVodTitle(s.name), kidsColour(s.key), light = light, focusRequester = fr, onFocus = onFocus) {
+                KidsTile(art.image ?: s.cover, art.logo, ChannelMatcher.displayTitle(s.name), kidsColour(s.key), light = light, focusRequester = fr, onFocus = onFocus) {
                     nav.go(Route.KidsSeries(s.key))
                 }
             }
@@ -361,7 +361,7 @@ fun KidsHomeScreen(nav: Navigator) {
                 val art = wideArt(rememberTitled(false, m.tmdbId ?: tmdb[m.key]?.id), m.backdrop ?: m.poster)
                 val p = progress["m:${m.key}"]
                 KidsTile(
-                    art.image ?: m.poster, art.logo, ChannelMatcher.cleanVodTitle(m.name), kidsColour(m.key),
+                    art.image ?: m.poster, art.logo, ChannelMatcher.displayTitle(m.name), kidsColour(m.key),
                     progress = p?.takeIf { !it.watched }?.fraction, focusRequester = fr, onFocus = onFocus,
                 ) { nav.go(Route.Play(kidsFilmRequest(m, p, tmdb[m.key]?.backdrop))) }
             }
@@ -375,7 +375,7 @@ fun KidsHomeScreen(nav: Navigator) {
             is KidsItem.Again -> {
                 val w = item.w
                 KidsTile(
-                    w.image, null, ChannelMatcher.cleanVodTitle(w.title), kidsColour(w.refKey),
+                    w.image, null, ChannelMatcher.displayTitle(w.title), kidsColour(w.refKey),
                     subtitle = if (w.kind == "episode") "Series ${w.season} · Episode ${w.episode}" else null,
                     progress = w.fraction.takeIf { !w.watched }, focusRequester = fr, onFocus = onFocus,
                 ) {
@@ -537,7 +537,7 @@ fun KidsSeriesScreen(nav: Navigator, key: String) {
                 if (logo != null) {
                     AsyncImage(model = logo, contentDescription = item.name, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, modifier = Modifier.height(84.dp).width(420.dp))
                 } else {
-                    KidsText(ChannelMatcher.cleanVodTitle(item.name), 36.sp)
+                    KidsText(ChannelMatcher.displayTitle(item.name), 36.sp)
                 }
             }
             Spacer(Modifier.height(10.dp))
