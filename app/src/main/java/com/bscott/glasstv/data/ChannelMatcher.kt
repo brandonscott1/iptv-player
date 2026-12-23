@@ -89,6 +89,37 @@ object ChannelMatcher {
         return s.ifEmpty { name.trim() }
     }
 
+    private val MARKS = Regex("\\p{Mn}+")
+    private val NON_ALNUM = Regex("[^\\p{L}\\p{Nd}]+")
+
+    /** Name as search compares it: lower case, no accents, punctuation as spaces ("Spider-Man: Été" → "spider man ete"). */
+    fun searchKey(name: String): String =
+        NON_ALNUM.replace(MARKS.replace(java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFD), ""), " ").trim()
+
+    /**
+     * Search ranking: exact name, then names starting with the words, then a word starting with
+     * them, then anywhere; ties go to the more popular title (TMDB) and then the shorter name.
+     * Returns indexes into [names].
+     */
+    fun rankMatches(names: Array<String>, q: String, popularity: (Int) -> Double, limit: Int = 30): List<Int> {
+        if (q.isEmpty()) return emptyList()
+        val idx = ArrayList<Int>()
+        val rank = ArrayList<Int>()
+        for (i in names.indices) {
+            val n = names[i]
+            val at = n.indexOf(q)
+            if (at < 0) continue
+            idx.add(i)
+            rank.add(when { n == q -> 0; at == 0 -> 1; n[at - 1] == ' ' -> 2; else -> 3 })
+            if (idx.size >= 3_000) break
+        }
+        // Popularity looked up once per hit (not on every comparison while sorting).
+        val pop = DoubleArray(idx.size) { popularity(idx[it]) }
+        return idx.indices.sortedWith(
+            compareBy<Int> { rank[it] }.thenByDescending { pop[it] }.thenBy { names[idx[it]].length },
+        ).take(limit).map { idx[it] }
+    }
+
     /** Short all-caps words that are real acronyms and stay in capitals. */
     private val ACRONYMS = setOf(
         "NCIS", "CSI", "FBI", "CIA", "NYPD", "LAPD", "SVU", "USA", "UK", "US", "BBC", "ITV", "HBO", "MTV",

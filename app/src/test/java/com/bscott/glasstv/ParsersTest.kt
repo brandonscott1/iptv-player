@@ -315,4 +315,15 @@ class ParsersTest {
         assertEquals("iCarly", d("iCarly"))
         assertEquals("LOST", d("LOST"))                         // short single word: could be an acronym
     }
+
+    @Test
+    fun searchRanking() {
+        assertEquals("spider man no way home", ChannelMatcher.searchKey("Spider-Man: No Way Home"))
+        assertEquals("amelie", ChannelMatcher.searchKey("Amélie"))
+        val names = arrayOf("the batman", "batman begins", "lego batman movie", "batman", "batmanga")
+        val pop = doubleArrayOf(90.0, 50.0, 10.0, 5.0, 1.0)
+        val order = ChannelMatcher.rankMatches(names, "batman", { pop[it] }).map { names[it] }
+        // exact, then starts-with (by popularity), then word-start (by popularity)
+        assertEquals(listOf("batman", "batman begins", "batmanga", "the batman", "lego batman movie"), order)
+    }
 }

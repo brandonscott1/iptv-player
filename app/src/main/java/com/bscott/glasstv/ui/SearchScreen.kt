@@ -48,18 +48,20 @@ fun SearchScreen(nav: Navigator) {
     val boxFr = remember { FocusRequester() }
     LaunchedEffect(typing) { if (!typing) { withFrameNanos { }; requestFocusSafely(boxFr) } }
 
-    val q = query.trim().lowercase()
+    val q = com.bscott.glasstv.data.ChannelMatcher.searchKey(query)
     // Searched in the background after a short pause in typing, against pre-lowercased names.
     val results by produceState(SearchResults(), q, cat) {
         if (q.length < 2) { value = SearchResults(); return@produceState }
         kotlinx.coroutines.delay(220)
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            fun <T> find(names: Array<String>, items: List<T>): List<T> {
-                val out = ArrayList<T>(30)
-                for (i in names.indices) { if (names[i].contains(q)) { out.add(items[i]); if (out.size >= 30) break } }
-                return out
-            }
-            SearchResults(find(cat.channelNames, cat.channels), find(cat.movieNames, cat.movies), find(cat.seriesNames, cat.series))
+            val repo = GlassApp.repo
+            fun <T> find(names: Array<String>, items: List<T>, pop: (T) -> Double): List<T> =
+                com.bscott.glasstv.data.ChannelMatcher.rankMatches(names, q, { pop(items[it]) }).map { items[it] }
+            SearchResults(
+                find(cat.channelNames, cat.channels) { 0.0 },
+                find(cat.movieNames, cat.movies) { repo.popularityOf(it.key) },
+                find(cat.seriesNames, cat.series) { repo.popularityOf(it.key) },
+            )
         }
     }
     // Actor search (TMDB): titles in your library with the person named, after the plain matches.

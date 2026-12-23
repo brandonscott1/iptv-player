@@ -67,9 +67,10 @@ data class Catalogue(
             map
         }
     }
-    val channelNames: Array<String> by lazy { IndexCache.get(channels, "names") { Array(channels.size) { channels[it].name.lowercase() } } }
-    val movieNames: Array<String> by lazy { IndexCache.get(movies, "names") { Array(movies.size) { movies[it].name.lowercase() } } }
-    val seriesNames: Array<String> by lazy { IndexCache.get(series, "names") { Array(series.size) { series[it].name.lowercase() } } }
+    // Search forms of the names: lower-case, accents and punctuation removed ("Amélie" finds "amelie").
+    val channelNames: Array<String> by lazy { IndexCache.get(channels, "search") { Array(channels.size) { ChannelMatcher.searchKey(channels[it].name) } } }
+    val movieNames: Array<String> by lazy { IndexCache.get(movies, "search") { Array(movies.size) { ChannelMatcher.searchKey(movies[it].name) } } }
+    val seriesNames: Array<String> by lazy { IndexCache.get(series, "search") { Array(series.size) { ChannelMatcher.searchKey(series[it].name) } } }
 
     /** Builds every lookup now (call off the main thread). */
     fun warm(): Catalogue {
@@ -242,7 +243,7 @@ class Repository(private val context: Context) {
 
     private fun today(): Int = (System.currentTimeMillis() / 86_400_000L).toInt()
     private fun verdictOf(key: String): Char? = verdicts[key]?.firstOrNull()
-    private fun popularityOf(key: String): Double = verdicts[key]?.split('|')?.getOrNull(2)?.toDoubleOrNull() ?: 0.0
+    fun popularityOf(key: String): Double = verdicts[key]?.split('|')?.getOrNull(2)?.toDoubleOrNull() ?: 0.0
     /** The film's collection id from its verdict: null = not checked, -1 = none. */
     private fun verdictCollection(key: String): Int? = verdicts[key]?.split('|')?.getOrNull(3)?.toIntOrNull()
 
