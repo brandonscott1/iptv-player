@@ -126,4 +126,18 @@ class CoreTest {
         assertEquals(-1f, FrameRateMatch.fromGaps(gaps(40_000, 5)))         // not enough frames
         assertEquals(-1f, FrameRateMatch.fromGaps(gaps(37_000)))           // 27 fps isn't a real rate
     }
+
+    @Test fun sleepTimerSteps() {
+        val t = 1_000_000L
+        com.bscott.glasstv.player.SleepTimer.cancel()
+        assertEquals("Sleep timer: 30 min", com.bscott.glasstv.player.SleepTimer.cycle(t))
+        assertEquals("Sleep timer: 60 min", com.bscott.glasstv.player.SleepTimer.cycle(t))
+        assertEquals("Sleep timer: 90 min", com.bscott.glasstv.player.SleepTimer.cycle(t))
+        assertEquals("Sleep timer: 120 min", com.bscott.glasstv.player.SleepTimer.cycle(t))
+        assertEquals("Sleep timer: off", com.bscott.glasstv.player.SleepTimer.cycle(t))
+        // 50 minutes later with 60 set: 10 left, pressing goes to 30.
+        com.bscott.glasstv.player.SleepTimer.cycle(t); com.bscott.glasstv.player.SleepTimer.cycle(t)
+        assertEquals("Sleep timer: 30 min", com.bscott.glasstv.player.SleepTimer.cycle(t + 50 * 60_000L))
+        com.bscott.glasstv.player.SleepTimer.cancel()
+    }
 }

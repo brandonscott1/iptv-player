@@ -112,6 +112,23 @@ class PlayerController(context: Context) {
     init {
         // Memory guard while something plays: drop cached posters (not needed full-screen) and log
         // it, so the picture never has to fight the rest of the app for memory.
+        // Sleep timer: a minute's warning, then pause.
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(5_000)
+                val end = SleepTimer.endsAt.value ?: continue
+                val left = end - System.currentTimeMillis()
+                if (_session.value == null) continue
+                if (left <= 0) {
+                    SleepTimer.cancel()
+                    player.pause()
+                    notify("Sleep timer: paused")
+                } else if (left <= 60_000 && !SleepTimer.warned) {
+                    SleepTimer.warned = true
+                    notify("Sleep timer: pausing in a minute")
+                }
+            }
+        }
         scope.launch {
             var warnedAt = 0L
             while (true) {

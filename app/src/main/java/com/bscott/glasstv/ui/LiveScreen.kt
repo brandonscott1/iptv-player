@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.outlined.StarBorder
@@ -298,6 +299,9 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
             subtitle = ch.group?.let { com.bscott.glasstv.data.ChannelMatcher.cleanLabel(it) },
             options = listOfNotNull(
                 if (ch.key == current?.key) MenuOption("Picture size: ${PictureSize.mode.label}", Icons.Filled.AspectRatio) { pictureOpen = true } else null,
+                if (ch.key == current?.key) MenuOption(com.bscott.glasstv.player.SleepTimer.label() + " · select to change", Icons.Filled.Bedtime) {
+                    playback.notify(com.bscott.glasstv.player.SleepTimer.cycle())
+                } else null,
                 MenuOption(if (fav) "Remove from favourites" else "Add to favourites", if (fav) Icons.Outlined.StarBorder else Icons.Filled.Star) {
                     repo.store.toggleFavourite(ch.key)
                 },

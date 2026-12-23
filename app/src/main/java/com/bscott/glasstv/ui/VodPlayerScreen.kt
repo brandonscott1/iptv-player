@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayArrow
@@ -592,6 +593,10 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                             RoundIconButton(Icons.Filled.ClosedCaption, "Subtitles", iconsFr) { trackMenu = C.TRACK_TYPE_TEXT }
                             RoundIconButton(Icons.Filled.GraphicEq, "Audio") { trackMenu = C.TRACK_TYPE_AUDIO }
                             RoundIconButton(Icons.Filled.AspectRatio, "Picture size") { pictureOpen = true }
+                            val sleepEnds by com.bscott.glasstv.player.SleepTimer.endsAt.collectAsState()
+                            RoundIconButton(Icons.Filled.Bedtime, if (sleepEnds == null) "Sleep timer" else com.bscott.glasstv.player.SleepTimer.label()) {
+                                GlassApp.playback.notify(com.bscott.glasstv.player.SleepTimer.cycle()); poke()
+                            }
                             if (canFindOnline) RoundIconButton(Icons.Filled.People, "Cast") {
                                 xrayResume = exo.playWhenReady
                                 exo.pause()

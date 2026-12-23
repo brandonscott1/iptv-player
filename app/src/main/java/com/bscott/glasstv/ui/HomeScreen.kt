@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.bscott.glasstv.GlassApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.bscott.glasstv.PreviewMode
 import com.bscott.glasstv.data.Catalogue
 import com.bscott.glasstv.data.Channel
@@ -79,7 +81,42 @@ private data class Hero(
     val primary: String,
     val onPrimary: () -> Unit,
     val onInfo: () -> Unit,
+    val tv: Boolean = false,
 )
+
+/**
+ * The Home carousel from last time, shown straight away at start-up while the (large) library
+ * loads, so Home is never an empty screen. Selecting one waits for the library, then opens it.
+ */
+private object HeroCache {
+    private fun prefs() = GlassApp.instance.getSharedPreferences("halo-cache", android.content.Context.MODE_PRIVATE)
+
+    fun load(nav: Navigator): List<Hero> = runCatching {
+        val arr = org.json.JSONArray(prefs().getString("heroes", null) ?: return emptyList())
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val key = o.getString("key")
+            val tv = o.optBoolean("tv")
+            val open = { if (tv) nav.go(Route.SeriesInfo(key)) else nav.go(Route.Film(key)) }
+            Hero(
+                key, o.getString("title"), o.optString("backdrop").ifEmpty { null }, o.optString("logo").ifEmpty { null },
+                o.optString("meta"), o.optString("plot").ifEmpty { null }, if (tv) "Watch now" else "Play",
+                onPrimary = open, onInfo = open, tv = tv,
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun save(heroes: List<Hero>) {
+        val arr = org.json.JSONArray()
+        heroes.take(6).forEach { h ->
+            arr.put(org.json.JSONObject().apply {
+                put("key", h.key); put("tv", h.tv); put("title", h.title); put("backdrop", h.backdrop ?: "")
+                put("logo", h.logo ?: ""); put("meta", h.meta); put("plot", h.plot ?: "")
+            })
+        }
+        prefs().edit().putString("heroes", arr.toString()).apply()
+    }
+}
 
 private val homeScrims = listOf(
     Brush.horizontalGradient(0f to Color(0xEB0B0D12), 0.32f to Color(0xA60B0D12), 0.58f to Color(0x330B0D12), 1f to Color.Transparent),
@@ -114,7 +151,14 @@ fun HomeScreen(nav: Navigator) {
         }
     }
     val rows by repo.tmdbRows.collectAsState()
-    val heroes: List<Hero> = remember(cat.series, cat.movies, continueList, tmdb, rows) { buildHeroes(nav, cat, continueList, tmdb, rows) }
+    val built: List<Hero> = remember(cat.series, cat.movies, continueList, tmdb, rows) { buildHeroes(nav, cat, continueList, tmdb, rows) }
+    val cachedHeroes = remember { HeroCache.load(nav) }
+    // Only real backdrops are worth remembering (not the plain-poster fallbacks of a half-loaded Home).
+    LaunchedEffect(built) {
+        if (built.size >= 3 && built.count { it.logo != null } >= 2) withContext(Dispatchers.IO) { HeroCache.save(built) }
+    }
+    val libraryLoaded by repo.libraryLoaded.collectAsState()
+    val heroes: List<Hero> = if (built.isNotEmpty() || libraryLoaded) built else cachedHeroes
     // Logos, plots and full-size backdrops for the trending titles shown in the hero.
     LaunchedEffect(rows.updatedAt, cat.movies, cat.series) {
         rows.row("s-trending")?.items?.take(3)?.forEach { cat.seriesByKey[it.key]?.let { s -> repo.tmdbForSeries(s) } }
@@ -352,7 +396,7 @@ private fun buildHeroes(nav: Navigator, cat: Catalogue, continueList: List<Watch
             s.key, s.name, wide(s.key, s.backdrop) ?: s.cover, t?.logo,
             listOfNotNull(s.year ?: t?.year, (s.genre?.split(',')?.firstOrNull()?.trim() ?: t?.genres?.firstOrNull()), t?.seasons?.let { "$it season${if (it == 1) "" else "s"}" }, (s.rating ?: t?.rating)?.let { "★ $it" }).joinToString("  ·  "),
             com.bscott.glasstv.data.Languages.englishFirst(s.plot, t?.overview), primary,
-            onPrimary = { nav.go(Route.SeriesInfo(s.key)) }, onInfo = { nav.go(Route.SeriesInfo(s.key)) },
+            onPrimary = { nav.go(Route.SeriesInfo(s.key)) }, onInfo = { nav.go(Route.SeriesInfo(s.key)) }, tv = true,
         )
     }
     continueList.firstOrNull { it.kind == "episode" }?.let { w ->
