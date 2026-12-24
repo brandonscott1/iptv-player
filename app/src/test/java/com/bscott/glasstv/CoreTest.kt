@@ -140,4 +140,18 @@ class CoreTest {
         assertEquals("Sleep timer: 30 min", com.bscott.glasstv.player.SleepTimer.cycle(t + 50 * 60_000L))
         com.bscott.glasstv.player.SleepTimer.cancel()
     }
+
+    @Test fun channelLogosByCountry() {
+        val logos = com.bscott.glasstv.data.ChannelLogos
+        logos.init(RuntimeEnvironment.getApplication())
+        fun file(name: String, group: String? = null) = logos.find(name, group)?.substringAfterLast("/countries/")
+        assertEquals("united-kingdom/bbc-one-uk.png", file("UK: BBC One HD"))
+        assertEquals("united-kingdom/bbc-one-uk.png", file("BBC ONE FHD", "UK | Entertainment"))
+        assertTrue(file("DE: ARD")!!.startsWith("germany/"))
+        assertTrue(file("ARD", "Germany")!!.startsWith("germany/"))
+        assertTrue(file("IT: Rai 1")!!.startsWith("italy/"))
+        // A country tag is only a known code, not any short word.
+        assertEquals(listOf("united-kingdom", "united-states", "ireland", "international", "world-europe"), logos.countriesFor("BBC - One", null))
+        assertNull(file("Totally Unknown Channel 123"))
+    }
 }

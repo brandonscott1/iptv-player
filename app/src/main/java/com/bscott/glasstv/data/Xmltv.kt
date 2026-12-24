@@ -55,12 +55,16 @@ class XmltvParser(
     private val wanted: MutableSet<String>? = wantedIds?.toHashSet()
 
 
-    fun parse(parser: XmlPullParser, into: MutableMap<String, MutableList<Programme>>, names: MutableMap<String, String>) {
+    fun parse(
+        parser: XmlPullParser, into: MutableMap<String, MutableList<Programme>>, names: MutableMap<String, String>,
+        /** EPG channel id → its <icon src>, for channels we have. */
+        icons: MutableMap<String, String>? = null,
+    ) {
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
                 when (parser.name) {
-                    "channel" -> readChannel(parser, names)
+                    "channel" -> readChannel(parser, names, icons)
                     "programme" -> readProgramme(parser, into)
                 }
             }
@@ -68,13 +72,20 @@ class XmltvParser(
         }
     }
 
-    private fun readChannel(p: XmlPullParser, names: MutableMap<String, String>) {
+    private fun readChannel(p: XmlPullParser, names: MutableMap<String, String>, icons: MutableMap<String, String>?) {
         val id = p.getAttributeValue(null, "id")?.trim()?.lowercase()
         val depth = p.depth
+        var icon: String? = null
         while (true) {
             val e = p.next()
             if (e == XmlPullParser.END_DOCUMENT) return
-            if (e == XmlPullParser.END_TAG && p.depth == depth) return
+            if (e == XmlPullParser.END_TAG && p.depth == depth) {
+                if (icons != null && id != null && icon != null && (wanted == null || id in wanted!!)) icons.putIfAbsent(id, icon!!)
+                return
+            }
+            if (e == XmlPullParser.START_TAG && p.name == "icon" && icon == null) {
+                icon = p.getAttributeValue(null, "src")?.trim()?.takeIf { it.startsWith("http") }
+            }
             if (e == XmlPullParser.START_TAG && p.name == "display-name" && id != null) {
                 val text = safeText(p)
                 if (!text.isNullOrBlank()) {

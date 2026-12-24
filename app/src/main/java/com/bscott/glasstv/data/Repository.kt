@@ -1007,6 +1007,7 @@ class Repository(private val context: Context) {
         )
         val programmes = HashMap<String, MutableList<Programme>>()
         val names = HashMap<String, String>()
+        val icons = HashMap<String, String>()
 
         val urls = providers.mapNotNull { cfg ->
             val url = cfg.epgUrl.trim().ifEmpty {
@@ -1029,7 +1030,7 @@ class Repository(private val context: Context) {
                     val xpp = Xml.newPullParser()
                     xpp.setInput(input, null)
                     val local = HashMap<String, MutableList<Programme>>()
-                    parser.parse(xpp, local, names)
+                    parser.parse(xpp, local, names, icons)
                     // Earlier (higher-priority) providers win for the same EPG id.
                     local.forEach { (id, list) -> programmes.putIfAbsent(id, list) }
                     if (local.isEmpty()) epgNotes.add("${cfg.name} guide: no listings matched your channels (${f.length() / 1024} KB file)")
@@ -1044,12 +1045,25 @@ class Repository(private val context: Context) {
         }
 
         val byChannel = HashMap<String, List<Programme>>()
+        // Guide icons for channels that have no logo yet (collection and provider both missing).
+        val chIcons = HashMap<String, String>()
         for (ch in channels) {
             val ids = ch.epgIds.map { it.lowercase() } + listOfNotNull(names[ch.key])
+            if (ch.logo.isNullOrBlank()) ids.firstNotNullOfOrNull { icons[it] }?.let { chIcons[ch.key] = it }
             val list = ids.firstNotNullOfOrNull { id -> programmes[id]?.takeIf { it.isNotEmpty() } } ?: continue
             byChannel[ch.key] = list.sortedBy { it.start }.distinctBy { it.start }
         }
-        _catalogue.update { it.copy(epg = byChannel, epgLoading = false, status = "", errors = it.errors + epgNotes) }
+        if (chIcons.isNotEmpty() || icons.isNotEmpty()) {
+            ChannelLogos.epgIcons.putAll(chIcons)
+            saveEpgIcons(HashMap(ChannelLogos.epgIcons))
+            Diag.log("Guide", "Logos from the guide for ${chIcons.size} channels without one")
+        }
+        _catalogue.update { c ->
+            val withIcons = if (chIcons.isEmpty()) c.channels else c.channels.map { ch ->
+                if (ch.logo.isNullOrBlank()) chIcons[ch.key]?.let { ch.copy(logo = it) } ?: ch else ch
+            }
+            c.copy(channels = withIcons, epg = byChannel, epgLoading = false, status = "", errors = c.errors + epgNotes)
+        }
         epgNotes.forEach { Diag.log("Guide", it) }
         saveSnapshot(_catalogue.value)
     }
@@ -1565,12 +1579,45 @@ class Repository(private val context: Context) {
     }
 
     /** Swaps provider logos for clean ones from the tv-logos collection where there's a match. */
+    /**
+     * Logos, best first: the open tv-logos collection (by name and country), then the provider's
+     * own, then the TV guide's channel icon for channels with neither.
+     */
     private fun withCleanLogos(list: List<Channel>): List<Channel> {
         if (com.bscott.glasstv.PreviewMode.enabled) return list
+        ChannelLogos.init(context)
+        loadEpgIcons()
         val memo = HashMap<String, String?>()
         return list.map { ch ->
-            val url = memo.getOrPut(ch.name) { ChannelLogos.find(ch.name) }
-            if (url != null && url != ch.logo) ch.copy(logo = url) else ch
+            val url = memo.getOrPut(ch.name + "\u0000" + ch.group) { ChannelLogos.find(ch.name, ch.group) }
+            when {
+                url != null && url != ch.logo -> ch.copy(logo = url)
+                url == null && ch.logo.isNullOrBlank() -> ChannelLogos.epgIcons[ch.key]?.let { ch.copy(logo = it) } ?: ch
+                else -> ch
+            }
+        }
+    }
+
+    private val epgIconsFile = File(context.filesDir, "epg-icons-v1.tsv")
+    @Volatile private var epgIconsLoaded = false
+
+    private fun loadEpgIcons() {
+        if (epgIconsLoaded) return
+        epgIconsLoaded = true
+        runCatching {
+            if (epgIconsFile.exists()) epgIconsFile.forEachLine { line ->
+                val tab = line.indexOf('\t')
+                if (tab > 0) ChannelLogos.epgIcons[line.substring(0, tab)] = line.substring(tab + 1)
+            }
+        }
+    }
+
+    /** Keeps guide icons for channels without a logo (so they show at the next start too). */
+    private fun saveEpgIcons(icons: Map<String, String>) {
+        runCatching {
+            val tmp = File(epgIconsFile.path + ".tmp")
+            tmp.bufferedWriter().use { w -> icons.forEach { (k, v) -> w.write(k); w.write("\t"); w.write(v); w.write("\n") } }
+            if (!tmp.renameTo(epgIconsFile)) { epgIconsFile.delete(); tmp.renameTo(epgIconsFile) }
         }
     }
 

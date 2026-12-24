@@ -363,7 +363,15 @@ fun T(
 /** Channel logos always sit in the same neutral dark chip, never floating. */
 @Composable
 fun LogoChip(url: String?, name: String, size: Dp = 32.dp, modifier: Modifier = Modifier) {
-    val painter = rememberAsyncImagePainter(url)
+    // A provider logo that's missing or broken falls back to the open logo collection (by name).
+    var current by remember(url) { mutableStateOf(url) }
+    val painter = rememberAsyncImagePainter(current)
+    val failed = painter.state is AsyncImagePainter.State.Error || current.isNullOrBlank()
+    LaunchedEffect(failed, current) {
+        if (failed && current == url) {
+            com.bscott.glasstv.data.ChannelLogos.find(name)?.takeIf { it != url }?.let { current = it }
+        }
+    }
     val loaded = painter.state is AsyncImagePainter.State.Success
     Box(
         modifier
@@ -377,7 +385,7 @@ fun LogoChip(url: String?, name: String, size: Dp = 32.dp, modifier: Modifier = 
         if (!loaded) {
             T(initials(name), size = (size.value * 0.34f).sp, color = G.TextDim, weight = FontWeight.SemiBold)
         }
-        if (url != null) {
+        if (current != null) {
             Image(
                 painter = painter,
                 contentDescription = null,

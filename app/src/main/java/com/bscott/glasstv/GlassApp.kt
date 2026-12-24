@@ -37,7 +37,8 @@ class GlassApp : Application(), ImageLoaderFactory {
         player.savedUserAgent = { repository.store.workingUserAgent(it) }
         player.rewriteUrl = { id, url -> repository.rewriteStreamUrl(id, url) }
         player.onUserAgentWorked = { id, ua -> repository.store.setWorkingUserAgent(id, ua) }
-        com.bscott.glasstv.data.ChannelLogos.init(this)
+        // The logo index (~9,000 entries) loads off the main thread; the library waits for it.
+        Thread({ com.bscott.glasstv.data.ChannelLogos.init(this) }, "halo-logos").apply { priority = Thread.MIN_PRIORITY }.start()
         repository.start()
     }
 
