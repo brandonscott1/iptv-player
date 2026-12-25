@@ -326,4 +326,14 @@ class ParsersTest {
         // exact, then starts-with (by popularity), then word-start (by popularity)
         assertEquals(listOf("batman", "batman begins", "batmanga", "the batman", "lego batman movie"), order)
     }
+
+    @Test
+    fun releaseStyleTitles() {
+        val d = ChannelMatcher::displayTitle
+        assertEquals("Harry Potter And The Deathly Hallows Part 2", d("EN-TOP -178.Harry.Potter.And.The.Deathly.Hallows.Part.2"))
+        assertEquals("Harry Potter And The Deathly Hallows Part 2", d("EN-TOP -178.Harry.Potter.And.The.Deathly.Hallows.Part.2.2011"))
+        assertEquals("The Matrix", d("The.Matrix.1999.1080p.BluRay.x264"))
+        assertEquals("Blade Runner 2049", d("Blade.Runner.2049"))
+        assertEquals("Oppenheimer", d("UK|NEW: Oppenheimer"))
+    }
 }

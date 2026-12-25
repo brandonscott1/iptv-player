@@ -1689,7 +1689,7 @@ class Repository(private val context: Context) {
 
     companion object {
         /** Bump when display-title or version-ordering rules change, so saved libraries get re-tidied. */
-        const val TITLES_VERSION = 5
+        const val TITLES_VERSION = 6
         private const val TAG = "Repository"
         /** Saved library older than this is refreshed quietly in the background. */
         private const val SNAPSHOT_REFRESH_MS = 8 * 60 * 60 * 1000L

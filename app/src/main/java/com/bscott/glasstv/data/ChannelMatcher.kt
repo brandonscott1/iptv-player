@@ -59,7 +59,11 @@ object ChannelMatcher {
     private val trailingYear = Regex("\\s*[\\(\\[]\\s*(?:19|20)\\d{2}\\s*[\\)\\]]\\s*$")
     private val trailingTag = Regex("\\s*[\\(\\[]\\s*(?:us|usa|uk|gb|au|ca|ie|nz|en|eng|multi|sub|subs|dub|4k|uhd|fhd|hd|sd)\\s*[\\)\\]]\\s*$", RegexOption.IGNORE_CASE)
     // Provider list tags ("TOP - Oppenheimer", "TOP 10: …", "NEW | …") and chart numbers ("33. Parasite").
-    private val listPrefix = Regex("^\\s*(?:top\\s*\\d{0,3}|new|hot|trending|latest|best)\\s*[-:|•]\\s*", RegexOption.IGNORE_CASE)
+    // Also with a language tag in front: "EN-TOP -", "UK|NEW:".
+    private val listPrefix = Regex("^\\s*(?:[a-z]{2,3}\\s*[-:|]\\s*)?(?:top\\s*\\d{0,3}|new|hot|trending|latest|best)\\s*[-:|•]\\s*", RegexOption.IGNORE_CASE)
+    /** Release-name junk after the title in dotted names ("…2011.1080p.BluRay.x264"). */
+    private val releaseJunk = Regex("\\s(?:2160p|1080p|720p|480p|4k|uhd|bluray|blu ray|brrip|bdrip|web ?dl|webrip|web|hdrip|dvdrip|hdtv|x26[45]|h26[45]|hevc|10bit|hdr|remux|proper|repack|extended|unrated|imax)\\b.*$", RegexOption.IGNORE_CASE)
+    private val bareYear = Regex("\\s(19[2-9]\\d|20[0-4]\\d)$")
     private val rankPrefix = Regex("^\\s*\\d{1,3}\\.\\s*(?=[^\\d\\s.])")
     private val DOTTED = Regex("[A-Za-z]\\.[A-Za-z]")
     private val trailingDashYear = Regex("\\s+-\\s*(?:19|20)\\d{2}\\s*$")
@@ -78,7 +82,15 @@ object ChannelMatcher {
             s = rankPrefix.replace(s, "")
         }
         // "Your.Name." → "Your Name" (dots used instead of spaces).
-        if (' ' !in s && DOTTED.containsMatchIn(s)) s = s.replace('.', ' ').trim()
+        if (' ' !in s && DOTTED.containsMatchIn(s)) {
+            s = s.replace('.', ' ').replace('_', ' ').trim()
+            val release = releaseJunk.containsMatchIn(s)
+            s = releaseJunk.replace(s, "").trim()
+            // A year left at the end of a dotted name is the release year ("…Part 2 2011",
+            // "The Matrix 1999 1080p"), unless the title is short and plain enough for it to be
+            // part of the name ("Blade Runner 2049").
+            if (release || s.split(' ').size >= 4) s = bareYear.replace(s, "").trim()
+        }
         repeat(4) {
             s = trailingTag.replace(s, "")
             s = trailingYear.replace(s, "")
