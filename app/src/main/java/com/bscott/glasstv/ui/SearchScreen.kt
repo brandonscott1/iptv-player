@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bscott.glasstv.GlassApp
+import kotlinx.coroutines.asCoroutineDispatcher
 
 @Composable
 fun SearchScreen(nav: Navigator) {
@@ -53,14 +54,19 @@ fun SearchScreen(nav: Navigator) {
     val results by produceState(SearchResults(), q, cat) {
         if (q.length < 2) { value = SearchResults(); return@produceState }
         kotlinx.coroutines.delay(220)
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        // One low-priority search thread: a new letter cancels the previous scan, scans never pile
+        // up, and the interface always wins the CPU.
+        value = kotlinx.coroutines.withContext(SearchThread.dispatcher) {
             val repo = GlassApp.repo
-            fun <T> find(names: Array<String>, items: List<T>, pop: (T) -> Double): List<T> =
-                com.bscott.glasstv.data.ChannelMatcher.rankMatches(names, q, { pop(items[it]) }).map { items[it] }
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val active = { job?.isActive != false }
+            fun <T> find(items: List<T>, name: (T) -> String, pop: (T) -> Double): List<T> =
+                com.bscott.glasstv.data.ChannelMatcher.rankMatches(items.size, { name(items[it]) }, q, { pop(items[it]) }, active = active)
+                    .map { items[it] }
             SearchResults(
-                find(cat.channelNames, cat.channels) { 0.0 },
-                find(cat.movieNames, cat.movies) { repo.popularityOf(it.key) },
-                find(cat.seriesNames, cat.series) { repo.popularityOf(it.key) },
+                find(cat.channels, { it.name }) { 0.0 },
+                find(cat.movies, { it.name }) { repo.popularityOf(it.key) },
+                find(cat.series, { it.name }) { repo.popularityOf(it.key) },
             )
         }
     }
@@ -179,3 +185,11 @@ private data class SearchResults(
     val films: List<com.bscott.glasstv.data.VodItem> = emptyList(),
     val series: List<com.bscott.glasstv.data.SeriesItem> = emptyList(),
 )
+
+/** The single, low-priority thread searches run on. */
+private object SearchThread {
+    val dispatcher: kotlinx.coroutines.CoroutineDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "halo-search")
+            .apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+}

@@ -89,35 +89,92 @@ object ChannelMatcher {
         return s.ifEmpty { name.trim() }
     }
 
-    private val MARKS = Regex("\\p{Mn}+")
-    private val NON_ALNUM = Regex("[^\\p{L}\\p{Nd}]+")
+    /**
+     * Search folding, one character at a time: lower case, accents removed (é → e), anything that
+     * isn't a letter or digit → space. A table for the Latin range, so searching 140,000 names
+     * allocates nothing and needs no stored copies of them.
+     */
+    private val FOLD: CharArray = CharArray(0x250) { i ->
+        val c = i.toChar()
+        if (!c.isLetterOrDigit()) ' '
+        else java.text.Normalizer.normalize(c.lowercaseChar().toString(), java.text.Normalizer.Form.NFD)
+            .firstOrNull { it.isLetterOrDigit() } ?: ' '
+    }
+
+    private fun fold(c: Char): Char = when {
+        c.code < FOLD.size -> FOLD[c.code]
+        c.isLetterOrDigit() -> c.lowercaseChar()
+        else -> ' '
+    }
+
+    /** Folds [s] into [buf] (spaces collapsed, trimmed); returns the length used. */
+    private fun foldInto(s: String, buf: CharArray): Int {
+        var n = 0
+        var space = true
+        for (ch in s) {
+            if (n >= buf.size) break
+            val f = fold(ch)
+            if (f == ' ') { if (!space) { buf[n++] = ' '; space = true } }
+            else { buf[n++] = f; space = false }
+        }
+        if (n > 0 && buf[n - 1] == ' ') n--
+        return n
+    }
 
     /** Name as search compares it: lower case, no accents, punctuation as spaces ("Spider-Man: Été" → "spider man ete"). */
-    fun searchKey(name: String): String =
-        NON_ALNUM.replace(MARKS.replace(java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFD), ""), " ").trim()
+    fun searchKey(name: String): String {
+        val buf = CharArray(name.length)
+        return String(buf, 0, foldInto(name, buf))
+    }
 
     /**
      * Search ranking: exact name, then names starting with the words, then a word starting with
      * them, then anywhere; ties go to the more popular title (TMDB) and then the shorter name.
-     * Returns indexes into [names].
+     * [q] must already be a [searchKey]. Returns indexes; stops early (empty) once [active] is false.
      */
-    fun rankMatches(names: Array<String>, q: String, popularity: (Int) -> Double, limit: Int = 30): List<Int> {
+    fun rankMatches(
+        count: Int, nameAt: (Int) -> String, q: String, popularity: (Int) -> Double,
+        limit: Int = 30, active: () -> Boolean = { true },
+    ): List<Int> {
         if (q.isEmpty()) return emptyList()
+        val buf = CharArray(256)
+        val qc = q.toCharArray()
         val idx = ArrayList<Int>()
         val rank = ArrayList<Int>()
-        for (i in names.indices) {
-            val n = names[i]
-            val at = n.indexOf(q)
+        val lens = ArrayList<Int>()
+        for (i in 0 until count) {
+            if (i and 2047 == 0 && !active()) return emptyList()
+            val n = foldInto(nameAt(i), buf)
+            val at = indexOf(buf, n, qc)
             if (at < 0) continue
-            idx.add(i)
-            rank.add(when { n == q -> 0; at == 0 -> 1; n[at - 1] == ' ' -> 2; else -> 3 })
+            idx.add(i); lens.add(n)
+            rank.add(when { n == qc.size -> 0; at == 0 -> 1; buf[at - 1] == ' ' -> 2; else -> 3 })
             if (idx.size >= 3_000) break
         }
         // Popularity looked up once per hit (not on every comparison while sorting).
         val pop = DoubleArray(idx.size) { popularity(idx[it]) }
         return idx.indices.sortedWith(
-            compareBy<Int> { rank[it] }.thenByDescending { pop[it] }.thenBy { names[idx[it]].length },
+            compareBy<Int> { rank[it] }.thenByDescending { pop[it] }.thenBy { lens[it] },
         ).take(limit).map { idx[it] }
+    }
+
+    fun rankMatches(names: Array<String>, q: String, popularity: (Int) -> Double, limit: Int = 30): List<Int> =
+        rankMatches(names.size, { names[it] }, q, popularity, limit)
+
+    private fun indexOf(buf: CharArray, n: Int, q: CharArray): Int {
+        val m = q.size
+        if (m > n) return -1
+        val first = q[0]
+        var i = 0
+        while (i <= n - m) {
+            if (buf[i] == first) {
+                var j = 1
+                while (j < m && buf[i + j] == q[j]) j++
+                if (j == m) return i
+            }
+            i++
+        }
+        return -1
     }
 
     /** Short all-caps words that are real acronyms and stay in capitals. */

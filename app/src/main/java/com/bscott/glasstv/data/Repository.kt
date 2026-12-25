@@ -67,16 +67,11 @@ data class Catalogue(
             map
         }
     }
-    // Search forms of the names: lower-case, accents and punctuation removed ("Amélie" finds "amelie").
-    val channelNames: Array<String> by lazy { IndexCache.get(channels, "search") { Array(channels.size) { ChannelMatcher.searchKey(channels[it].name) } } }
-    val movieNames: Array<String> by lazy { IndexCache.get(movies, "search") { Array(movies.size) { ChannelMatcher.searchKey(movies[it].name) } } }
-    val seriesNames: Array<String> by lazy { IndexCache.get(series, "search") { Array(series.size) { ChannelMatcher.searchKey(series[it].name) } } }
 
     /** Builds every lookup now (call off the main thread). */
     fun warm(): Catalogue {
         channelByKey; movieByKey; seriesByKey
         channelsByGroup; moviesByCategory; seriesByCategory
-        channelNames; movieNames; seriesNames
         return this
     }
 
