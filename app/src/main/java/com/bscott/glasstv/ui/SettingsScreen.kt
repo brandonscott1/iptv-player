@@ -70,7 +70,8 @@ fun TextInputDialog(
     onDone: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var text by remember { mutableStateOf(initial) }
+    val typed = com.bscott.glasstv.PreviewMode.typed
+    var text by remember { mutableStateOf(typed ?: initial) }
     val fr = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     SafeEffect(Unit) {
@@ -85,7 +86,7 @@ fun TextInputDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             T(label, size = 16.sp, weight = FontWeight.SemiBold)
-            OutlinedTextField(
+            if (typed != null) T(typed, size = 16.sp) else OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
                 singleLine = true,

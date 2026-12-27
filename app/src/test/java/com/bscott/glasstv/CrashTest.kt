@@ -117,6 +117,8 @@ class CrashTest {
     @Before
     fun setUp() {
         PreviewMode.enabled = true
+        PreviewMode.typed = "same"
+        androidx.test.espresso.IdlingPolicies.setMasterPolicyTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
         val ctx = RuntimeEnvironment.getApplication()
         org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
         Coil.setImageLoader(
@@ -145,6 +147,8 @@ class CrashTest {
             WatchProgress("m:film8-2020", "movie", "No length", "", null, 5, 0, now - 5, "film8-2020"),
         ).forEach(store::saveProgress)
     }
+
+    @org.junit.After fun tearDown() { PreviewMode.typed = null }
 
     private fun show(c: Catalogue) {
         repo.setCatalogueForPreview(c)

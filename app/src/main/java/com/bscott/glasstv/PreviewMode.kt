@@ -7,4 +7,6 @@ package com.bscott.glasstv
 object PreviewMode {
     @Volatile var enabled = false
     @Volatile var video: String? = null
+    /** Crash tests: what a text box "types" (the test tool can't run a real one inside a dialog). */
+    @Volatile var typed: String? = null
 }
