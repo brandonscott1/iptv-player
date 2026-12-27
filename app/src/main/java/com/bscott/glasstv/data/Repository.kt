@@ -842,6 +842,8 @@ class Repository(private val context: Context) {
             Background.awaitNoPlayback()
             if (Background.unlessPlaybackStarts { part(f) }) return
             f = false
+            // Not the moment the video ends either: you're probably choosing the next one.
+            Background.awaitRefreshMoment(System.currentTimeMillis() - libraryAt)
             _catalogue.update { it.copy(loading = false, status = "") }
         }
     }

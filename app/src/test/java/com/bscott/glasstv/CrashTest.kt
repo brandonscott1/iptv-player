@@ -237,7 +237,9 @@ class CrashTest {
 
     private fun drive(seed: Int, seconds: Int) {
         val r = Random(seed)
-        compose.setContent { GlassTvApp() }
+        val home = if (repo.store.active.value.kids) Route.KidsHome else Route.Home
+        val nav = Navigator(listOf(home))
+        compose.setContent { GlassTvApp(nav) }
         settle(500)
         val until = System.currentTimeMillis() + seconds * 1000L
         var lastBack = 0L
@@ -262,11 +264,17 @@ class CrashTest {
                 else -> Key.ChannelDown
             }
             // Two Backs in a row on the first screen would (rightly) close the app.
-            if (k == Key.Back) { if (System.currentTimeMillis() - lastBack < 3_000) k = Key.DirectionDown else lastBack = System.currentTimeMillis() }
+            if (k == Key.Back && !nav.canGoBack) { if (System.currentTimeMillis() - lastBack < 3_000) k = Key.DirectionDown else lastBack = System.currentTimeMillis() }
             recent.addLast("${com.bscott.glasstv.data.Smoothness.screen}:${k.keyCode shr 32}")
             if (recent.size > 25) recent.removeFirst()
             try {
                 press(k)
+                // Somewhere else: every screen gets its share of presses.
+                if (steps % 40 == 0) compose.runOnIdle {
+                    if (nav.stack.size > 8) nav.tab(home)
+                    nav.go(everything[r.nextInt(everything.size)])
+                }
+                if (r.nextInt(12) == 0) Thread.sleep(40) // time for background work to land
                 // The library updating while you're using it.
                 when (r.nextInt(60)) {
                     0 -> show(awful(24, steps))

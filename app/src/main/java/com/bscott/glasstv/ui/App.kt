@@ -137,9 +137,9 @@ fun entryRoutes(store: Store): List<Route> =
     else if (store.needsPicker) listOf(Route.Profiles) else startRoutes(store.active.value)
 
 @Composable
-fun GlassTvApp() {
+fun GlassTvApp(navigator: Navigator? = null) {
     val repo = GlassApp.repo
-    val nav = remember {
+    val nav = navigator ?: remember {
         Navigator(if (repo.store.providers.value.isEmpty()) listOf(Route.Settings) else entryRoutes(repo.store))
     }
     val holder = rememberSaveableStateHolder()
