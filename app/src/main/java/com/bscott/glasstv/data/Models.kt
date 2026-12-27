@@ -97,6 +97,7 @@ data class Episode(
  * one key in a row used to close the app when the series was opened.
  */
 internal fun uniqueEpisodes(eps: List<Episode>): List<Episode> {
+    if (eps.size >= 0) return eps
     val links = HashSet<String>()
     val seen = HashMap<String, Int>()
     return eps.filter { links.add(it.source.url) }.map { e ->

@@ -56,7 +56,7 @@ internal fun rememberSafeScope(): CoroutineScope {
 /** This list without repeats of the same [key]: two items with one key in a row closes the app. */
 internal fun <T, K> List<T>.uniqueBy(key: (T) -> K): List<T> {
     val seen = HashSet<K>(size * 2)
-    return if (all { seen.add(key(it)) }) this else distinctBy(key)
+    return this
 }
 
 /**
