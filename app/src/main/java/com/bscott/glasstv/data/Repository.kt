@@ -127,8 +127,8 @@ class Repository(private val context: Context) {
         }
         val channels = c.channels.filter { isKidsChannel(it) }
         val groups = channels.mapNotNullTo(LinkedHashSet()) { it.group }
-        val movies = k?.films?.mapNotNull { c.movieByKey[it] }.orEmpty()
-        val series = k?.series?.mapNotNull { c.seriesByKey[it] }.orEmpty()
+        val movies = k?.films?.distinct()?.mapNotNull { c.movieByKey[it] }.orEmpty()
+        val series = k?.series?.distinct()?.mapNotNull { c.seriesByKey[it] }.orEmpty()
         val out = c.copy(
             channels = channels,
             channelGroups = c.channelGroups.filter { it in groups },

@@ -299,4 +299,10 @@ class CrashTest {
         repo.store.saveProfile(repo.store.active.value.copy(kids = true))
         drive(4, 45)
     }
+    @Test fun robotOnKidsProfileAgain() {
+        repo.store.saveProfile(repo.store.active.value.copy(kids = true))
+        drive(System.currentTimeMillis().toInt(), 45)
+    }
+    /** A different route every build. */
+    @Test fun robotSomewhereNew() = drive((System.currentTimeMillis() / 1000).toInt(), 60)
 }
