@@ -239,8 +239,10 @@ class CrashTest {
         var lastBack = 0L
         var steps = 0
         val recent = ArrayDeque<String>()
+        val seen = java.util.TreeMap<String, Int>()
         while (System.currentTimeMillis() < until) {
             steps++
+            seen.merge(com.bscott.glasstv.data.Smoothness.screen, 1, Int::plus)
             var k = when (r.nextInt(100)) {
                 in 0..27 -> Key.DirectionDown
                 in 28..45 -> Key.DirectionRight
@@ -257,7 +259,7 @@ class CrashTest {
             }
             // Two Backs in a row on the first screen would (rightly) close the app.
             if (k == Key.Back) { if (System.currentTimeMillis() - lastBack < 3_000) k = Key.DirectionDown else lastBack = System.currentTimeMillis() }
-            recent.addLast("${Diag.let { com.bscott.glasstv.data.Smoothness.screen }}:${k.keyCode shr 32}")
+            recent.addLast("${com.bscott.glasstv.data.Smoothness.screen}:${k.keyCode shr 32}")
             if (recent.size > 25) recent.removeFirst()
             try {
                 press(k)
@@ -273,7 +275,7 @@ class CrashTest {
                 throw AssertionError("Crashed after $steps presses (seed $seed). Last: ${recent.joinToString(" ")}\n$t", t)
             }
         }
-        println("Robot $seed: $steps presses, ended on ${com.bscott.glasstv.data.Smoothness.screen}")
+        java.io.File("build/robot.txt").appendText("Robot $seed: $steps presses without a crash. Presses per screen: $seen\n")
         assertNothingHidden()
     }
 
