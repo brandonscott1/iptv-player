@@ -1,6 +1,5 @@
 package com.bscott.glasstv.ui
 
-import androidx.compose.runtime.produceState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,7 +39,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -105,7 +103,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         )
     }
 
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         // The profile's languages: preferred audio, subtitles on in a language or off.
         val subs = store.preferredSubtitles
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -120,15 +118,15 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     // Episodes: skip intro/recap (community timestamps) and the next episode.
     val repo = GlassApp.repo
     val series = remember { if (req.kind == "episode") repo.catalogue.value.seriesByKey[req.refKey] else null }
-    val segments by produceState<com.bscott.glasstv.data.EpisodeSegments?>(null) {
-        if (req.kind != "episode") return@produceState
+    val segments by safeState<com.bscott.glasstv.data.EpisodeSegments?>(null) {
+        if (req.kind != "episode") return@safeState
         // Wait (briefly) for the video's length: it lets TheIntroDB match the exact release.
         var waited = 0
         while (waited < 8_000 && (exo.duration == C.TIME_UNSET || exo.duration <= 0)) { delay(250); waited += 250 }
         val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
         value = runCatching { repo.episodeSegments(series, repo.tmdb.value[req.refKey]?.id, req.season, req.episode, dur) }.getOrNull()
     }
-    val nextEp by produceState<com.bscott.glasstv.data.Episode?>(null) {
+    val nextEp by safeState<com.bscott.glasstv.data.Episode?>(null) {
         if (series != null) value = runCatching { repo.nextEpisode(series, req.season, req.episode) }.getOrNull()
     }
     var nextCancelled by remember { mutableStateOf(false) }
@@ -156,7 +154,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     }
 
     // Poll position for the UI, save every 15 s, detect the end.
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         var lastSave = System.currentTimeMillis()
         while (true) {
             position = exo.currentPosition
@@ -179,7 +177,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
 
     var seekLabel by remember { mutableStateOf<String?>(null) }
     var seekTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(seekTick) { if (seekLabel != null) { delay(900); seekLabel = null } }
+    SafeEffect(seekTick) { if (seekLabel != null) { delay(900); seekLabel = null } }
     var buttonsFocused by remember { mutableStateOf(false) }   // pills under the bar
     var iconsFocused by remember { mutableStateOf(false) }     // round icons above the bar
     var trackMenu by remember { mutableStateOf<Int?>(null) } // C.TRACK_TYPE_AUDIO / C.TRACK_TYPE_TEXT
@@ -187,12 +185,12 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var xray by remember { mutableStateOf(false) }
     var pictureOpen by remember { mutableStateOf(false) }
     // Every video starts on Best fit.
-    LaunchedEffect(req.progressKey) { PictureSize.mode = PictureSize.Mode.FIT }
+    SafeEffect(req.progressKey) { PictureSize.mode = PictureSize.Mode.FIT }
     var xrayResume by remember { mutableStateOf(false) }
     var xraySeen by remember { mutableStateOf(false) }
 
     // ---- Online subtitles (Wyzie Subs), drawn by the app over the video ----
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberSafeScope()
     val canFindOnline = req.kind == "movie" || req.kind == "episode"
     var cues by remember { mutableStateOf<List<com.bscott.glasstv.data.Cue>?>(null) }
     var cueSource by remember { mutableStateOf<com.bscott.glasstv.data.OnlineSub?>(null) }
@@ -260,14 +258,14 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         }
     }
     // Subtitles switched on for this profile but the stream has none: fetch them automatically.
-    LaunchedEffect(Unit) {
-        if (!canFindOnline || store.preferredSubtitles == null || !repo.hasSubtitleKey) return@LaunchedEffect
+    SafeEffect(Unit) {
+        if (!canFindOnline || store.preferredSubtitles == null || !repo.hasSubtitleKey) return@SafeEffect
         var waited = 0
         while (waited < 20_000 && exo.playbackState != Player.STATE_READY) { delay(250); waited += 250 }
         if (!streamHasSubs()) searchOnline(auto = true)
     }
-    LaunchedEffect(cues, subOffset, subScale) {
-        val c = cues ?: run { cue = null; return@LaunchedEffect }
+    SafeEffect(cues, subOffset, subScale) {
+        val c = cues ?: run { cue = null; return@SafeEffect }
         while (true) {
             val t = ((exo.currentPosition - subOffset) * subScale).toLong()
             val now = com.bscott.glasstv.data.SubtitleParser.at(c, t)
@@ -323,7 +321,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     fun commitScrub() { scrubTo?.let { endScrub(it) } }
     fun cancelScrub() { if (scrubTo != null) endScrub(scrubFrom) }
     // Stopped pressing: go there.
-    LaunchedEffect(scrubTick) { if (scrubTo != null) { delay(1_600); commitScrub() } }
+    SafeEffect(scrubTick) { if (scrubTo != null) { delay(1_600); commitScrub() } }
     androidx.activity.compose.BackHandler(enabled = scrubTo != null) { cancelScrub() }
 
     // ---- Match frame rate: switch the TV's refresh rate to the video's (24p films at 23.976 Hz
@@ -334,20 +332,20 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     val fr = remember { FocusRequester() }
     val buttonsFr = remember { FocusRequester() }
     val iconsFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { requestFocusSafely(fr) }
+    SafeEffect(Unit) { requestFocusSafely(fr) }
     // Buttons keep the overlay up while you're on them.
-    LaunchedEffect(overlay, overlayTick, playing, buttonsFocused, iconsFocused, trackMenu, onlineList, timingOpen, pictureOpen) {
+    SafeEffect(overlay, overlayTick, playing, buttonsFocused, iconsFocused, trackMenu, onlineList, timingOpen, pictureOpen) {
         if (overlay && playing && !buttonsFocused && !iconsFocused && trackMenu == null && onlineList == null && !timingOpen && !pictureOpen) { delay(4_500); overlay = false }
     }
     // Kids: controls take focus when shown; hidden again, the video does.
-    LaunchedEffect(overlay, kidsEnded) {
-        if (!kids || kidsEnded) return@LaunchedEffect
+    SafeEffect(overlay, kidsEnded) {
+        if (!kids || kidsEnded) return@SafeEffect
         withFrameNanos { }
         if (overlay) requestFocusSafely(kidsPlayFr) else requestFocusSafely(fr)
     }
     // Back on the subtitles button once the timing menu closes.
     var timingSeen by remember { mutableStateOf(false) }
-    LaunchedEffect(timingOpen) {
+    SafeEffect(timingOpen) {
         if (timingOpen) timingSeen = true
         else if (timingSeen) { withFrameNanos { }; requestFocusSafely(iconsFr) }
     }
@@ -361,8 +359,8 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     val creditsAt = segments?.outro?.startMs?.takeIf { duration == 0L || it < duration } ?: (duration - 25_000)
     val showNext = nextEp != null && store.autoplayNext && !nextCancelled && duration > 60_000 && position >= creditsAt
     var countdown by remember { mutableIntStateOf(10) }
-    LaunchedEffect(showNext) {
-        if (!showNext) return@LaunchedEffect
+    SafeEffect(showNext) {
+        if (!showNext) return@SafeEffect
         countdown = 10
         while (countdown > 0) { delay(1_000); if (exo.playWhenReady) countdown-- }
         playNext()
@@ -372,7 +370,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         xray = false
         if (xrayResume) exo.play()
     }
-    LaunchedEffect(xray) {
+    SafeEffect(xray) {
         if (xray) xraySeen = true
         else if (xraySeen) { withFrameNanos { }; requestFocusSafely(iconsFr); poke() }
     }
@@ -565,7 +563,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                     onFocusedChange = { kidsFocused = it },
                 )
             }
-            LaunchedEffect(upNext) { if (upNext) { withFrameNanos { }; requestFocusSafely(kidsNextFr) } }
+            SafeEffect(upNext) { if (upNext) { withFrameNanos { }; requestFocusSafely(kidsNextFr) } }
         }
 
         AnimatedVisibility(visible = xray, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
@@ -800,7 +798,7 @@ private fun kidsPicks(nav: Navigator, req: PlayRequest, nextAfterEnd: com.bscott
     val tmdb = repo.tmdb.collectAsState().value
     val series = if (req.kind == "episode") cat.seriesByKey[req.refKey] else null
     val next = remember(req.progressKey) { mutableStateOf<com.bscott.glasstv.data.Episode?>(null) }
-    LaunchedEffect(req.progressKey) {
+    SafeEffect(req.progressKey) {
         if (series != null) next.value = runCatching { repo.nextEpisode(series, req.season, req.episode) }.getOrNull()
     }
     return remember(cat, next.value, nextAfterEnd) {
@@ -909,8 +907,8 @@ private fun clockTime(ms: Long): String {
 @Composable
 fun MatchFrameRate(exo: androidx.media3.exoplayer.ExoPlayer, key: Any?, pauseWhileSwitching: Boolean) {
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
-    LaunchedEffect(key) {
-        if (key == null || activity == null || !GlassApp.repo.store.matchFrameRate || com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+    SafeEffect(key) {
+        if (key == null || activity == null || !GlassApp.repo.store.matchFrameRate || com.bscott.glasstv.PreviewMode.enabled) return@SafeEffect
         var fps = -1f
         val start = System.currentTimeMillis()
         // Wait for the video to start (up to 20s), taking the file's own frame rate if it gives one.
@@ -920,7 +918,7 @@ fun MatchFrameRate(exo: androidx.media3.exoplayer.ExoPlayer, key: Any?, pauseWhi
             delay(250)
         }
         if (fps <= 1f && exo.videoFormat != null) fps = FrameRateMatch.measure(exo)
-        if (fps <= 1f) return@LaunchedEffect
+        if (fps <= 1f) return@SafeEffect
         if (FrameRateMatch.switchTo(activity, fps) && pauseWhileSwitching) {
             val wasPlaying = exo.playWhenReady
             exo.pause()

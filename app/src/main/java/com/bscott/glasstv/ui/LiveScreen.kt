@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -136,7 +135,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
     var optionsFor by remember { mutableStateOf<Channel?>(null) }
     var pictureOpen by remember { mutableStateOf(false) }
     // Every channel starts on Best fit.
-    LaunchedEffect(currentKey) { PictureSize.mode = PictureSize.Mode.FIT }
+    SafeEffect(currentKey) { PictureSize.mode = PictureSize.Mode.FIT }
     var groupOptions by remember { mutableStateOf<String?>(null) }
     // A selected category that has since been hidden falls back to All.
     if (group != ALL && group != FAVS && cat.channelGroups.isNotEmpty() && group !in cat.channelGroups) group = ALL
@@ -153,7 +152,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
     // Live TV is mostly 25/50 fps in the UK: match the TV to each channel (measured, as live
     // streams rarely say). Switching only happens when a channel's rate differs from the last.
     MatchFrameRate(playback.player, session?.id, pauseWhileSwitching = false)
-    LaunchedEffect(current?.key) {
+    SafeEffect(current?.key) {
         current?.let { repo.requestShortEpg(it) }
         // While flicking through channels, only start the one you stop on.
         if (System.currentTimeMillis() - lastZapAt < 1_000) delay(450)
@@ -162,7 +161,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
             repo.store.lastChannelKey = it.key
         }
     }
-    LaunchedEffect(mode, bannerTick) {
+    SafeEffect(mode, bannerTick) {
         if (mode == LiveMode.BANNER && !com.bscott.glasstv.PreviewMode.enabled) {
             delay(6_000)
             mode = LiveMode.NONE
@@ -188,7 +187,7 @@ fun LiveScreen(nav: Navigator, route: Route.Live) {
 
     val rootFr = remember { FocusRequester() }
     val chipFr = remember { FocusRequester() }
-    LaunchedEffect(mode) {
+    SafeEffect(mode) {
         withFrameNanos { }
         when (mode) {
             LiveMode.NONE -> requestFocusSafely(rootFr)
@@ -373,8 +372,9 @@ private fun ChannelListPanel(
 ) {
     val listState = rememberLazyListState()
     val rowFr = remember { FocusRequester() }
-    val targetKey = channels.firstOrNull { it.key == currentKey }?.key ?: channels.firstOrNull()?.key
-    val targetIndex = channels.indexOfFirst { it.key == targetKey }
+    // Found once per channel, not on every redraw (it looks through up to 41,000 of them).
+    val targetIndex = remember(channels, currentKey) { channels.indexOfFirst { it.key == currentKey }.let { if (it < 0 && channels.isNotEmpty()) 0 else it } }
+    val targetKey = channels.getOrNull(targetIndex)?.key
 
     val groupFr = remember { FocusRequester() }
     var groupsFocused by remember { mutableStateOf(false) }
@@ -386,7 +386,7 @@ private fun ChannelListPanel(
         requestFocusSafely(groupFr)
     }
 
-    LaunchedEffect(group, channels.size) {
+    SafeEffect(group, channels.size) {
         if (targetIndex >= 0) {
             listState.scrollToItem((targetIndex - 3).coerceAtLeast(0))
             withFrameNanos { }
@@ -408,7 +408,7 @@ private fun ChannelListPanel(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
             ) {
-                items(groups, key = { it }) { g ->
+                items(groups.uniqueBy { it }, key = { it }) { g ->
                     val custom = g != ALL && g != FAVS
                     FocusCard(
                         focusRequester = if (g == group) groupFr else null,
@@ -470,7 +470,7 @@ private fun ChannelRow(
     onClick: () -> Unit,
     onMenu: () -> Unit,
 ) {
-    LaunchedEffect(ch.key) {
+    SafeEffect(ch.key) {
         kotlinx.coroutines.delay(450) // rows scrolled straight past never ask the server
         GlassApp.repo.requestShortEpg(ch)
     }

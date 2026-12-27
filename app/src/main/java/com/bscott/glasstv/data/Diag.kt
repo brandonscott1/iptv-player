@@ -76,10 +76,31 @@ object Diag {
      * Diagnostics) instead of closing Halo.
      */
     fun coroutineHandler(area: String) = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
-        val where = e.stackTrace.firstOrNull { it.className.startsWith("com.bscott") }?.let { " · ${it.fileName}:${it.lineNumber}" }.orEmpty()
-        android.util.Log.w("Halo", "$area failed", e)
-        log(area, "Background error: ${e.javaClass.simpleName}${e.message?.let { ": " + it.take(120) }.orEmpty()}$where")
+        unexpected(area, e)
     }
+
+    /** What went wrong and the lines of Halo's code it happened in. */
+    fun describe(e: Throwable): String {
+        // The cause says more than the wrapper around it.
+        val root = generateSequence(e) { it.cause }.take(8).last()
+        val where = root.stackTrace.filter { it.className.startsWith("com.bscott") }.take(4)
+            .ifEmpty { e.stackTrace.filter { it.className.startsWith("com.bscott") }.take(4) }
+            .ifEmpty { root.stackTrace.take(4).toList() }
+            .joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }
+        return "${root.javaClass.simpleName}${root.message?.let { ": " + it.take(160) }.orEmpty()} · $where"
+    }
+
+    /** Something failed that Halo carried on from: kept for Diagnostics. */
+    fun unexpected(area: String, e: Throwable) {
+        runCatching {
+            android.util.Log.w("Halo", "$area failed", e)
+            log(area, "Recovered from an error: ${describe(e)}")
+        }
+    }
+
+    /** Whether Halo itself noted a problem after [time]. */
+    fun hasProblemSince(time: Long): Boolean =
+        prefs?.let { it.contains("lastProblem") && it.getLong("lastProblemAt", 0L) >= time } == true
 
     /** Newest first. */
     @Synchronized

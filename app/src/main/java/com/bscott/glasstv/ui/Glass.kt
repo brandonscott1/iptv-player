@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -240,7 +239,7 @@ fun FocusCard(
     // Posters/wide cards (Lift) have no sheen: don't create its animator or effect for them —
     // a grid composes hundreds of these while scrolling.
     val shine = if (style != FocusStyle.Lift) remember { Animatable(-1f) } else null
-    if (shine != null) LaunchedEffect(focused) {
+    if (shine != null) SafeEffect(focused) {
         if (focused) {
             // A light sweep across the glass/artwork as it takes focus (once, not looping).
             shine.snapTo(-0.7f)
@@ -367,7 +366,7 @@ fun LogoChip(url: String?, name: String, size: Dp = 32.dp, modifier: Modifier = 
     var current by remember(url) { mutableStateOf(url) }
     val painter = rememberAsyncImagePainter(current)
     val failed = painter.state is AsyncImagePainter.State.Error || current.isNullOrBlank()
-    LaunchedEffect(failed, current) {
+    SafeEffect(failed, current) {
         if (failed && current == url) {
             com.bscott.glasstv.data.ChannelLogos.find(name)?.takeIf { it != url }?.let { current = it }
         }
@@ -447,7 +446,7 @@ fun Pill(text: String, dot: Color? = null, modifier: Modifier = Modifier, size: 
 @Composable
 fun rememberNow(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         while (true) {
             val t = System.currentTimeMillis()
             delay(60_000 - t % 60_000 + 50)

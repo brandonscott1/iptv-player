@@ -218,8 +218,9 @@ class PlayerController(context: Context) {
                 val s = _session.value
                 val busy = http != null && http in setOf(429, 458, 509)
                 // Refused (not missing, not busy): try the same stream as a different player app first.
-                if (http != null && s != null && !busy && http != 404 && s.current != null) {
-                    val agents = userAgents(s.current!!)
+                val src = s?.current
+                if (http != null && s != null && !busy && http != 404 && src != null) {
+                    val agents = userAgents(src)
                     if (s.uaIndex + 1 < agents.size) {
                         val nextUa = agents[s.uaIndex + 1]
                         _notices.tryEmit("Stream refused (HTTP $http) – trying as ${uaLabel(nextUa)}")
@@ -301,20 +302,29 @@ class PlayerController(context: Context) {
         val agents = userAgents(src)
         val ua = agents.getOrElse(s.uaIndex) { agents.first() }
         _session.value = s.copy(userAgent = ua)
-        val dataSource = DefaultHttpDataSource.Factory()
-            .setUserAgent(ua)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(20_000)
-        val url = rewriteUrl(src.providerId, src.url)
-        val item = MediaItem.Builder()
-            .setUri(url)
-            .apply { if (url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
-            .build()
-        val mediaSource = DefaultMediaSourceFactory(dataSource, extractors).createMediaSource(item)
-        if (s.live) player.setMediaSource(mediaSource) else player.setMediaSource(mediaSource, positionMs)
-        player.prepare()
-        player.playWhenReady = true
+        try {
+            val dataSource = DefaultHttpDataSource.Factory()
+                .setUserAgent(ua)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(12_000)
+                .setReadTimeoutMs(20_000)
+            val url = rewriteUrl(src.providerId, src.url)
+            val item = MediaItem.Builder()
+                .setUri(url)
+                .apply { if (url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
+                .build()
+            val mediaSource = DefaultMediaSourceFactory(dataSource, extractors).createMediaSource(item)
+            if (s.live) player.setMediaSource(mediaSource) else player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
+            player.prepare()
+            player.playWhenReady = true
+        } catch (e: Exception) {
+            // A stream of a kind Halo has no player for (.mpd, rtsp://…) or a malformed address:
+            // this used to close the app. Treat it like any stream that doesn't work.
+            com.bscott.glasstv.data.Diag.unexpected("Playback", e)
+            _session.value = _session.value?.copy(lastError = "this kind of stream can't be played")
+            failover("can't be played")
+            return
+        }
         armStallTimer()
     }
 

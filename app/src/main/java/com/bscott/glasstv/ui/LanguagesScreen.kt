@@ -22,10 +22,8 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -69,11 +67,11 @@ fun LanguagesScreen(nav: Navigator) {
     val cat by repo.catalogue.collectAsState()
     val hidden by store.hidden.collectAsState()
     val active by store.active.collectAsState()
-    val stats by produceState<List<LangStat>?>(null, cat.channels, cat.movies, cat.series) {
+    val stats by safeState<List<LangStat>?>(null, cat.channels, cat.movies, cat.series) {
         value = withContext(Dispatchers.Default) { languageStats(cat) }
     }
     val firstFr = remember { FocusRequester() }
-    LaunchedEffect(stats != null) { withFrameNanos { }; requestFocusSafely(firstFr) }
+    SafeEffect(stats != null) { withFrameNanos { }; requestFocusSafely(firstFr) }
 
     Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH).padding(top = G.SafeV, bottom = G.SafeV - 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

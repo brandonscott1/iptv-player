@@ -3,7 +3,6 @@ package com.bscott.glasstv.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -22,7 +21,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun BackToTop(enabled: Boolean, toTop: suspend () -> Unit) {
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     BackHandler(enabled = enabled) { scope.launch { toTop() } }
 }
 
@@ -32,7 +31,7 @@ fun BackToTop(enabled: Boolean, toTop: suspend () -> Unit) {
  */
 @Composable
 fun Modifier.pageKeys(rows: Int): Modifier {
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     val focus = LocalFocusManager.current
     val busy = remember { booleanArrayOf(false) }
     return this.onPreviewKeyEvent { e ->

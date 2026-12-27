@@ -4,7 +4,6 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import com.bscott.glasstv.data.TmdbRow
 import kotlinx.coroutines.withContext
@@ -46,12 +45,10 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -75,6 +72,7 @@ import com.bscott.glasstv.data.Hidden
 import com.bscott.glasstv.data.MovieDetail
 import com.bscott.glasstv.data.SeriesDetail
 import com.bscott.glasstv.data.TmdbEpisode
+import com.bscott.glasstv.data.SeriesItem
 import com.bscott.glasstv.data.VodItem
 import com.bscott.glasstv.data.WatchProgress
 
@@ -90,16 +88,13 @@ const val MY_LIST = "My List"
 const val COLLECTIONS = "Collections"
 const val GENRES = "Genres"
 
-/** Grid entries plus a per-category index, built off the main thread. */
-class PosterData(val all: List<PosterEntry>, val byCategory: Map<String?, List<PosterEntry>>) {
-    companion object { fun of(all: List<PosterEntry>) = PosterData(all, all.groupBy { it.category }) }
 }
 
 @Composable
 fun PosterGridScreen(
     title: String,
     entries: List<PosterEntry>,
-    byCategory: Map<String?, List<PosterEntry>>,
+    byCategory: (String) -> List<PosterEntry>,
     categories: List<String>,
     rows: List<TmdbRow>,
     loading: Boolean,
@@ -107,7 +102,7 @@ fun PosterGridScreen(
     tab: Tab,
     kind: String,
     onOpenKey: (String) -> Unit,
-    myListKeys: List<String> = emptyList(),
+    myList: List<PosterEntry> = emptyList(),
     collections: List<com.bscott.glasstv.data.FilmCollection> = emptyList(),
     onOpen: (PosterEntry) -> Unit,
 ) {
@@ -116,15 +111,15 @@ fun PosterGridScreen(
     var lastIndex by rememberSaveable { mutableIntStateOf(0) }
     // A remembered category may since have been hidden or removed by the provider.
     if (category == DISCOVER && rows.isEmpty() && !loading) category = "All"
-    if (category == MY_LIST && myListKeys.isEmpty()) category = "All"
+    if (category == MY_LIST && myList.isEmpty()) category = "All"
     if (category == COLLECTIONS && collections.isEmpty() && !loading) category = "All"
     if (category != "All" && category != DISCOVER && category != MY_LIST && category != COLLECTIONS && category != GENRES && categories.isNotEmpty() && category !in categories) category = "All"
-    val shown = remember(entries, category) {
+    val shown = remember(entries, category, if (category == MY_LIST) myList else null) {
         when (category) {
             "All" -> entries
             DISCOVER, COLLECTIONS, GENRES -> emptyList()
-            MY_LIST -> { val byKey = entries.associateBy { it.key }; myListKeys.mapNotNull { byKey[it] } }
-            else -> byCategory[category].orEmpty()
+            MY_LIST -> myList
+            else -> byCategory(category)
         }
     }
     val gridState = rememberLazyGridState()
@@ -142,9 +137,9 @@ fun PosterGridScreen(
         withFrameNanos { }
         requestFocusSafely(chipFr)
     }
-    LaunchedEffect(shown.size, category) {
+    SafeEffect(shown.size, category) {
         if (category != DISCOVER && shown.isNotEmpty()) {
-            val idx = lastIndex.coerceIn(0, shown.lastIndex)
+            val idx = lastIndex.coerceIn(0, shown.lastIndex.coerceAtLeast(0))
             if (idx > 0) gridState.scrollToItem(idx)
             withFrameNanos { }
             requestFocusSafely(restoreFr)
@@ -154,7 +149,7 @@ fun PosterGridScreen(
     Column(Modifier.fillMaxSize().background(G.Bg).padding(top = G.SafeV - 12.dp)) {
         TabBar(tab, nav, Modifier.padding(horizontal = G.SafeH))
         Spacer(Modifier.height(4.dp))
-        val chips = (if (rows.isNotEmpty()) listOf(DISCOVER) else emptyList()) + (if (myListKeys.isNotEmpty()) listOf(MY_LIST) else emptyList()) +
+        val chips = (if (rows.isNotEmpty()) listOf(DISCOVER) else emptyList()) + (if (myList.isNotEmpty()) listOf(MY_LIST) else emptyList()) +
             (if (collections.isNotEmpty()) listOf(COLLECTIONS) else emptyList()) +
             listOf(GENRES) +
             "All" + categories.filter { it != "All" && it != DISCOVER && it != MY_LIST && it != COLLECTIONS && it != GENRES }
@@ -189,7 +184,7 @@ fun PosterGridScreen(
             itemsIndexed(shown, key = { _, e -> e.key }) { i, e ->
                 PosterCard(
                     e,
-                    focusRequester = if (i == lastIndex.coerceIn(0, shown.lastIndex)) restoreFr else null,
+                    focusRequester = if (i == lastIndex.coerceIn(0, shown.lastIndex.coerceAtLeast(0))) restoreFr else null,
                     onFocus = { lastIndex = i },
                     onClick = { onOpen(e) },
                 )
@@ -270,31 +265,47 @@ private fun PosterCard(e: PosterEntry, focusRequester: FocusRequester?, onFocus:
     }
 }
 
+private fun filmCard(m: VodItem) = PosterEntry(
+    m.key, m.name, m.poster, listOfNotNull(m.year, m.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null },
+    m.category, false, m.tmdbId, m.year,
+)
+
+private fun seriesCard(s: SeriesItem) = PosterEntry(
+    s.key, s.name, s.cover, listOfNotNull(s.year, s.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null },
+    s.category, true, s.tmdbId, s.year,
+)
+
 @Composable
 fun FilmsScreen(nav: Navigator) {
     val cat by GlassApp.repo.visible.collectAsState()
-    val data by produceState<PosterData?>(null, cat.movies) {
-        value = withContext(Dispatchers.Default) {
-            run { val all = cat.movies.map { PosterEntry(it.key, it.name, it.poster, listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  ").ifBlank { null }, it.category, false, it.tmdbId, it.year) }; val byKey = all.associateBy { it.key }; PosterData(all, cat.moviesByCategory.mapValues { (_, l) -> l.mapNotNull { byKey[it.key] } }) }
-        }
-    }
+    val loaded by GlassApp.repo.libraryLoaded.collectAsState()
+    val saved by GlassApp.repo.store.myList.collectAsState()
     val rows by GlassApp.repo.tmdbRows.collectAsState()
-    PosterGridScreen("Films", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.movieCategories, rows.films, cat.loading || data == null, nav, Tab.Films, Hidden.FILMS, { nav.go(Route.Film(it)) },
-        GlassApp.repo.store.myList.collectAsState().value.filter { it.startsWith("f:") }.map { it.removePrefix("f:") },
-        rememberVisibleCollections(cat)) { nav.go(Route.Film(it.key)) }
+    // Cards are made as they scroll into view, so this opens straight away however big the library.
+    val all = remember(cat.movies) { MappedList(cat.movies, ::filmCard) }
+    val mine = remember(cat.movies, saved) {
+        saved.filter { it.startsWith("f:") }.mapNotNull { cat.movieByKey[it.removePrefix("f:")] }.uniqueBy { it.key }.map(::filmCard)
+    }
+    PosterGridScreen(
+        "Films", all, { c -> MappedList(cat.moviesByCategory[c].orEmpty(), ::filmCard) }, cat.movieCategories, rows.films,
+        cat.loading || (!loaded && cat.movies.isEmpty()), nav, Tab.Films, Hidden.FILMS, { nav.go(Route.Film(it)) }, mine, rememberVisibleCollections(cat),
+    ) { nav.go(Route.Film(it.key)) }
 }
 
 @Composable
 fun SeriesListScreen(nav: Navigator) {
     val cat by GlassApp.repo.visible.collectAsState()
-    val data by produceState<PosterData?>(null, cat.series) {
-        value = withContext(Dispatchers.Default) {
-            run { val all = cat.series.map { PosterEntry(it.key, it.name, it.cover, listOfNotNull(it.year, it.genre?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ").ifBlank { null }, it.category, true, it.tmdbId, it.year) }; val byKey = all.associateBy { it.key }; PosterData(all, cat.seriesByCategory.mapValues { (_, l) -> l.mapNotNull { byKey[it.key] } }) }
-        }
-    }
+    val loaded by GlassApp.repo.libraryLoaded.collectAsState()
+    val saved by GlassApp.repo.store.myList.collectAsState()
     val rows by GlassApp.repo.tmdbRows.collectAsState()
-    PosterGridScreen("Series", data?.all.orEmpty(), data?.byCategory.orEmpty(), cat.seriesCategories, rows.series, cat.loading || data == null, nav, Tab.Series, Hidden.SERIES, { nav.go(Route.SeriesInfo(it)) },
-        GlassApp.repo.store.myList.collectAsState().value.filter { it.startsWith("s:") }.map { it.removePrefix("s:") }) { nav.go(Route.SeriesInfo(it.key)) }
+    val all = remember(cat.series) { MappedList(cat.series, ::seriesCard) }
+    val mine = remember(cat.series, saved) {
+        saved.filter { it.startsWith("s:") }.mapNotNull { cat.seriesByKey[it.removePrefix("s:")] }.uniqueBy { it.key }.map(::seriesCard)
+    }
+    PosterGridScreen(
+        "Series", all, { c -> MappedList(cat.seriesByCategory[c].orEmpty(), ::seriesCard) }, cat.seriesCategories, rows.series,
+        cat.loading || (!loaded && cat.series.isEmpty()), nav, Tab.Series, Hidden.SERIES, { nav.go(Route.SeriesInfo(it)) }, mine,
+    ) { nav.go(Route.SeriesInfo(it.key)) }
 }
 
 // ---------------------------------------------------------------- shared detail layout
@@ -340,10 +351,10 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
         }
         return
     }
-    val detail by produceState<MovieDetail?>(null, item.key) { value = repo.movieDetail(item) }
+    val detail by safeState<MovieDetail?>(null, item.key) { value = repo.movieDetail(item) }
     val progress: WatchProgress? = progressMap["m:${item.key}"]
     val playFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(playFr) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(playFr) }
 
     var versionsOpen by remember { mutableStateOf(false) }
     var firstSource by remember { mutableStateOf<com.bscott.glasstv.data.StreamSource?>(null) }
@@ -361,17 +372,17 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
         )
     }
 
-    val tmdb by produceState(repo.tmdb.value[item.key], item.key) { value = repo.tmdbForMovie(item) }
+    val tmdb by safeState(repo.tmdb.value[item.key], item.key) { value = repo.tmdbForMovie(item) }
     val wide = tmdb?.backdrop ?: detail?.backdrop ?: item.backdrop
     val posterImg = tmdb?.poster ?: repo.knownArt(item.key)?.poster ?: item.poster
     val runtimeSecs = detail?.durationSecs ?: tmdb?.runtimeMins?.times(60)
     val shownCat by repo.visible.collectAsState()
     val collection = rememberVisibleCollections(shownCat).firstOrNull { item.key in it.filmKeys }
-    val similar by produceState(emptyList<VodItem>(), shownCat.movies, item.key) {
+    val similar by safeState(emptyList<VodItem>(), shownCat.movies, item.key) {
         value = withContext(Dispatchers.Default) {
             // Same category first (pre-indexed), topped up from the rest; capped at 16.
             val out = ArrayList<VodItem>(16)
-            for (m in shownCat.moviesByCategory[item.category].orEmpty()) { if (out.size >= 16) break; if (m.key != item.key) out.add(m) }
+            for (m in shownCat.moviesByCategory[item.category].orEmpty()) { if (out.size >= 16) break; if (m.key != item.key && out.none { it.key == m.key }) out.add(m) }
             if (out.size < 16) {
                 val taken = out.mapTo(HashSet()) { it.key }
                 for (m in shownCat.movies) { if (out.size >= 16) break; if (m.key != item.key && m.key !in taken) out.add(m) }
@@ -388,7 +399,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
     // enough to show the button (and would cancel an immediate scroll of ours), so wait for it
     // to start, then take over and show the whole hero, title included.
     var heroFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(heroFocused) {
+    SafeEffect(heroFocused) {
         if (heroFocused) {
             kotlinx.coroutines.delay(120)
             detailList.animateScrollToItem(0)
@@ -446,7 +457,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
                             if (item.sources.size > 1) PillButton("Versions (${item.sources.size})", Icons.Filled.Layers, { versionsOpen = true })
                             if (resumable) {
                                 Spacer(Modifier.width(6.dp))
-                                ProgressLine(progress!!.fraction, Modifier.width(110.dp), height = 4.dp, color = Color.White)
+                                ProgressLine(progress?.fraction ?: 0f, Modifier.width(110.dp), height = 4.dp, color = Color.White)
                                 Spacer(Modifier.width(8.dp))
                                 T(formatMsLeft(progress.positionMs, progress.durationMs), size = 12.sp, color = G.TextDim)
                             }
@@ -456,7 +467,7 @@ fun FilmDetailScreen(nav: Navigator, key: String) {
             }
             collection?.let { col ->
                 shelf("collection", col.name) {
-                    itemsIndexed(col.filmKeys, key = { _, k -> "c$k" }) { i, k ->
+                    itemsIndexed(col.filmKeys.uniqueBy { it }, key = { _, k -> "c$k" }) { i, k ->
                         val m = shownCat.movieByKey[k] ?: return@itemsIndexed
                         PosterTile(tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), "${i + 1}. ${m.name}", if (k == item.key) "You're here" else m.year) {
                             if (k != item.key) nav.go(Route.Film(k))
@@ -530,7 +541,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
     // Merged duplicates: the copies still shown for this profile; each has its own episode list.
     val shownVersions = remember(item) { (repo.visible.value.seriesByKey[key]?.versions ?: item.versions) }
     var versionId by rememberSaveable { mutableStateOf(repo.seriesVersionChoice[key] ?: shownVersions.firstOrNull()?.seriesId) }
-    val detail by produceState<SeriesDetail?>(null, item.key, versionId) {
+    val detail by safeState<SeriesDetail?>(null, item.key, versionId) {
         value = null
         versionId?.let { repo.seriesVersionChoice[key] = it }
         value = try { repo.seriesDetail(repo.seriesAsChosen(item)) } catch (e: Exception) { error = e.message ?: "Couldn't load episodes"; null }
@@ -551,20 +562,20 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
     }
 
     var season by rememberSaveable { mutableIntStateOf(-1) }
-    LaunchedEffect(detail) {
+    SafeEffect(detail) {
         if (detail != null && (season == -1 || season !in seasons.keys)) {
             season = resume?.first?.season ?: seasons.keys.firstOrNull() ?: 1
         }
     }
     val episodes = seasons[season].orEmpty()
-    val tmdb by produceState(repo.tmdb.value[item.key], item.key) { value = repo.tmdbForSeries(item) }
-    val tmdbEps by produceState<Map<Int, TmdbEpisode>>(emptyMap(), tmdb?.id, season) {
+    val tmdb by safeState(repo.tmdb.value[item.key], item.key) { value = repo.tmdbForSeries(item) }
+    val tmdbEps by safeState<Map<Int, TmdbEpisode>>(emptyMap(), tmdb?.id, season) {
         val t = tmdb
         value = if (t != null && season > 0) repo.tmdbSeason(t, season).associateBy { it.episode } else emptyMap()
     }
 
     val resumeFr = remember { FocusRequester() }
-    LaunchedEffect(detail != null) { withFrameNanos { }; requestFocusSafely(resumeFr) }
+    SafeEffect(detail != null) { withFrameNanos { }; requestFocusSafely(resumeFr) }
 
     fun play(ep: Episode, startMs: Long) {
         nav.go(
@@ -611,7 +622,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                         ActionButton(
                             (if (resuming) "Resume" else "Play") + " S${ep.season}E${ep.episode}",
                             Icons.Filled.PlayArrow,
-                            { play(ep, if (resuming) prog!!.positionMs else 0L) },
+                            { play(ep, if (resuming) prog?.positionMs ?: 0L else 0L) },
                             resumeFr,
                         )
                         MyListButton(com.bscott.glasstv.data.myListSeries(key), pill = false)
@@ -656,7 +667,7 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                 Spacer(Modifier.height(6.dp))
                 val epListState = rememberLazyListState()
                 LazyRow(state = epListState, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                    items(episodes, key = { it.key }) { ep ->
+                    items(episodes.uniqueBy { it.key }, key = { it.key }) { ep ->
                         val p = progressMap[ep.key]
                         EpisodeCard(ep, p, tmdbEps[ep.episode], detail?.backdrop ?: item.cover, 200.dp) {
                             play(ep, if (p != null && !p.watched) p.positionMs else 0L)
@@ -706,9 +717,9 @@ private fun DiscoverRows(rows: List<TmdbRow>, listState: androidx.compose.founda
     var focusedRow by rememberSaveable { mutableIntStateOf(0) }
     var focusedItem by rememberSaveable { mutableIntStateOf(0) }
     val fr = remember { FocusRequester() }
-    LaunchedEffect(rows.isNotEmpty()) {
-        if (rows.isEmpty()) return@LaunchedEffect
-        val r = focusedRow.coerceIn(0, rows.lastIndex)
+    SafeEffect(rows.isNotEmpty()) {
+        if (rows.isEmpty()) return@SafeEffect
+        val r = focusedRow.coerceIn(0, rows.lastIndex.coerceAtLeast(0))
         if (r > 0) listState.scrollToItem(r)
         withFrameNanos { }
         requestFocusSafely(fr)
@@ -727,7 +738,7 @@ private fun DiscoverRows(rows: List<TmdbRow>, listState: androidx.compose.founda
                         contentPadding = PaddingValues(start = G.SafeH, end = G.SafeH, top = 14.dp, bottom = 10.dp),
                     ) {
                         itemsIndexed(if (ranked) row.items.take(10) else row.items, key = { _, it -> it.key }) { i, it ->
-                            val fr0 = if (r == focusedRow.coerceIn(0, rows.lastIndex) && i == focusedItem.coerceIn(0, row.items.lastIndex)) fr else null
+                            val fr0 = if (r == focusedRow.coerceIn(0, rows.lastIndex.coerceAtLeast(0)) && i == focusedItem.coerceIn(0, row.items.lastIndex.coerceAtLeast(0))) fr else null
                             if (ranked) {
                                 RankedPosterCard(i + 1, it, focusRequester = fr0, onFocus = { focusedRow = r; focusedItem = i }) { onOpen(it.key) }
                                 return@itemsIndexed
@@ -737,7 +748,7 @@ private fun DiscoverRows(rows: List<TmdbRow>, listState: androidx.compose.founda
                                 image = art.image, logo = art.logo, titleOnArt = art.needsTitle,
                                 title = it.title,
                                 subtitle = listOfNotNull(it.year, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "),
-                                focusRequester = if (r == focusedRow.coerceIn(0, rows.lastIndex) && i == focusedItem.coerceIn(0, row.items.lastIndex)) fr else null,
+                                focusRequester = if (r == focusedRow.coerceIn(0, rows.lastIndex.coerceAtLeast(0)) && i == focusedItem.coerceIn(0, row.items.lastIndex.coerceAtLeast(0))) fr else null,
                                 onFocus = { focusedRow = r; focusedItem = i },
                             ) { onOpen(it.key) }
                         }

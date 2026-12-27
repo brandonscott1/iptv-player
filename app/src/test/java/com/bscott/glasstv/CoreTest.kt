@@ -154,4 +154,73 @@ class CoreTest {
         assertEquals(listOf("united-kingdom", "united-states", "ireland", "international", "world-europe"), logos.countriesFor("BBC - One", null))
         assertNull(file("Totally Unknown Channel 123"))
     }
+
+    // ------------------------------------------------------------ staying open
+
+    private fun ep(n: Int, key: String, url: String) = com.bscott.glasstv.data.Episode(
+        key, 1, n, "E$n", null, null, null, com.bscott.glasstv.data.StreamSource("p", "P", url, ""),
+    )
+
+    /** A provider listing an episode twice used to close Halo when the series was opened. */
+    @Test fun repeatedEpisodesGetTheirOwnKeys() {
+        val eps = com.bscott.glasstv.data.uniqueEpisodes(
+            listOf(ep(1, "s:1:1", "http://a/1"), ep(1, "s:1:1", "http://a/1"), ep(1, "s:1:1", "http://a/1hd"), ep(2, "s:1:2", "http://a/2")),
+        )
+        assertEquals(listOf("s:1:1", "s:1:1#2", "s:1:2"), eps.map { it.key })
+    }
+
+    @Test fun updateWaitsForAQuietMoment() {
+        fun ok(ageH: Int, openS: Int, idleS: Int, playing: Boolean = false, onScreen: Boolean = true) =
+            com.bscott.glasstv.data.Background.refreshMoment(ageH * 3_600_000L, openS * 1000L, idleS * 1000L, playing, onScreen)
+        assertFalse(ok(10, 5, 5))                      // just opened
+        assertFalse(ok(10, 400, 3))                    // using the remote
+        assertFalse(ok(100, 4000, 4000, playing = true)) // never during a video
+        assertTrue(ok(10, 160, 31))
+        assertTrue(ok(30, 95, 11))                     // a day old: less patient
+        assertTrue(ok(72, 61, 6))
+        assertTrue(ok(10, 10, 1, onScreen = false))    // behind something else
+    }
+
+    @Test fun reopensOnceNotForever() {
+        val now = 10_000_000L
+        assertTrue(CrashGuard.mayReopen(true, 0L, now))
+        assertFalse(CrashGuard.mayReopen(true, now - 20_000, now))
+        assertTrue(CrashGuard.mayReopen(true, now - 61_000, now))
+        assertFalse(CrashGuard.mayReopen(false, 0L, now)) // not over another app
+    }
+
+    @Test fun knowsWhyAndroidClosedIt() {
+        assertTrue(CrashGuard.exitReason(android.app.ApplicationExitInfo.REASON_ANR, true)!!.contains("stopped responding"))
+        assertTrue(CrashGuard.exitReason(android.app.ApplicationExitInfo.REASON_LOW_MEMORY, true)!!.contains("memory"))
+        assertNull(CrashGuard.exitReason(android.app.ApplicationExitInfo.REASON_LOW_MEMORY, false)) // normal tidy-up in the background
+        assertNull(CrashGuard.exitReason(android.app.ApplicationExitInfo.REASON_USER_REQUESTED, true))
+    }
+
+    /** The quick title index must give exactly what the full rules give. */
+    @Test fun quickTitleKeysMatchTheFullRules() {
+        val keys = com.bscott.glasstv.data.TitleKeys()
+        val titles = listOf(
+            "The Matrix", "Spider-Man: No Way Home", "Mission: Impossible", "Fast & Furious 9", "Dr. Strangelove", "Se7en", "WALL-E", "Amélie",
+            "Sub Zero", "9-1-1", "24", "1080", "Raw", "The Raid 2", "Marvel's Agents of S.H.I.E.L.D.", "What’s Love Got to Do with It?", "Law & Order", "",
+        )
+        val before = listOf("", "EN - ", "UK: ", "[EN] ", "TOP - ", "33. ", " 7. ", "P+ - ", "NEW-", "Best: ")
+        val after = listOf("", " (2022)", " [4K]", " HD", " 1080p", " S01E02", " h.264", " + More", "!", " - 2019")
+        for (b in before) for (t in titles) for (a in after) {
+            val name = b + t + a
+            val want = com.bscott.glasstv.data.LibraryMatcher.key(name)
+            assertEquals(name, want, keys.key(name))
+            assertEquals(name, want.hashCode(), keys.hash(name))
+        }
+    }
+
+    /** Screens must use SafeEffect/safeState/rememberSafeScope: an error in the originals closes the app. */
+    @Test fun screensOnlyUseSafeWork() {
+        val ui = java.io.File("src/main/java/com/bscott/glasstv/ui")
+        assertTrue(ui.isDirectory)
+        val raw = Regex("\\b(LaunchedEffect|produceState|rememberCoroutineScope)\\s*[<(]")
+        val bad = ui.listFiles()!!.filter { it.name != "Safe.kt" }.flatMap { f ->
+            f.readLines().mapIndexedNotNull { i, l -> if (raw.containsMatchIn(l)) "${f.name}:${i + 1}" else null }
+        }
+        assertEquals(emptyList<String>(), bad)
+    }
 }

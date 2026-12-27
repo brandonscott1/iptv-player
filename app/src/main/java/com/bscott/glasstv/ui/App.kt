@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -190,8 +189,8 @@ fun GlassTvApp() {
             NoticeHost(Modifier.align(Alignment.TopEnd).padding(top = G.SafeV + 34.dp, end = G.SafeH).widthIn(max = 460.dp))
             // Programme reminders set in the Guide: a minute before it starts, offer to switch.
             var dueReminder by remember { mutableStateOf<com.bscott.glasstv.data.Store.Reminder?>(null) }
-            LaunchedEffect(Unit) {
-                if (com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+            SafeEffect(Unit) {
+                if (com.bscott.glasstv.PreviewMode.enabled) return@SafeEffect
                 val shown = HashSet<String>()
                 while (true) {
                     val t = System.currentTimeMillis()
@@ -218,8 +217,8 @@ fun GlassTvApp() {
             lastProblem?.let { text -> ProblemDialog(text) { lastProblem = null } }
             // After an update: what changed (from the release notes), once.
             var whatsNew by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(Unit) {
-                if (com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+            SafeEffect(Unit) {
+                if (com.bscott.glasstv.PreviewMode.enabled) return@SafeEffect
                 val store = GlassApp.repo.store
                 val before = store.lastSeenBuild
                 val now = com.bscott.glasstv.data.Updater.currentBuild
@@ -227,15 +226,15 @@ fun GlassTvApp() {
                     // No update just installed: look for a newer build (at most twice a day) and
                     // mention it once per build, after start-up has settled.
                     val prefs = GlassApp.instance.getSharedPreferences("halo-cache", android.content.Context.MODE_PRIVATE)
-                    if (System.currentTimeMillis() - prefs.getLong("updateCheckedAt", 0L) < 12 * 60 * 60 * 1000L) return@LaunchedEffect
+                    if (System.currentTimeMillis() - prefs.getLong("updateCheckedAt", 0L) < 12 * 60 * 60 * 1000L) return@SafeEffect
                     kotlinx.coroutines.delay(20_000)
-                    val r = runCatching { com.bscott.glasstv.data.Updater.latest() }.getOrNull() ?: return@LaunchedEffect
+                    val r = runCatching { com.bscott.glasstv.data.Updater.latest() }.getOrNull() ?: return@SafeEffect
                     prefs.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
                     if (r.build > now && prefs.getInt("updateNotified", 0) != r.build) {
                         prefs.edit().putInt("updateNotified", r.build).apply()
                         GlassApp.playback.notify("Halo update available · Settings → Update to install")
                     }
-                    return@LaunchedEffect
+                    return@SafeEffect
                 }
                 store.lastSeenBuild = now
                 com.bscott.glasstv.data.Updater.cleanUp(GlassApp.instance)
@@ -244,20 +243,20 @@ fun GlassTvApp() {
                     val pi = GlassApp.instance.packageManager.getPackageInfo(GlassApp.instance.packageName, 0)
                     pi.lastUpdateTime > pi.firstInstallTime + 60_000
                 }.getOrDefault(false)
-                if ((before == 0 && !updatedOver) || before > now) return@LaunchedEffect
-                val r = runCatching { com.bscott.glasstv.data.Updater.latest() }.getOrNull() ?: return@LaunchedEffect
+                if ((before == 0 && !updatedOver) || before > now) return@SafeEffect
+                val r = runCatching { com.bscott.glasstv.data.Updater.latest() }.getOrNull() ?: return@SafeEffect
                 if (r.build == now && r.notes.isNotBlank()) whatsNew = r.notes
             }
             if (lastProblem == null) whatsNew?.let { notes -> WhatsNewDialog(notes) { whatsNew = null } }
             // Start-up screen only when a profile is opened from the picker: it stays while the
             // library loads behind it (at least long enough for the ring, at most 8s).
             var splash by remember { mutableStateOf(false) }
-            LaunchedEffect(nav.profileEntries) {
-                if (nav.profileEntries == 0 || com.bscott.glasstv.PreviewMode.enabled) return@LaunchedEffect
+            SafeEffect(nav.profileEntries) {
+                if (nav.profileEntries == 0 || com.bscott.glasstv.PreviewMode.enabled) return@SafeEffect
                 // Exactly once per profile choice, and only straight after it: never when moving
                 // between screens, whatever recomposes.
                 val req = SplashGate.requestedAt
-                if (req == 0L || req == SplashGate.shownFor || System.currentTimeMillis() - req > 3_000) { splash = false; return@LaunchedEffect }
+                if (req == 0L || req == SplashGate.shownFor || System.currentTimeMillis() - req > 3_000) { splash = false; return@SafeEffect }
                 SplashGate.shownFor = req
                 try {
                     splash = true
@@ -273,7 +272,7 @@ fun GlassTvApp() {
                     splash = false // always cleared, even if interrupted
                 }
             }
-            LaunchedEffect(splash) { if (splash) { delay(6_000); splash = false } }
+            SafeEffect(splash) { if (splash) { delay(6_000); splash = false } }
             AnimatedVisibility(visible = splash, enter = fadeIn(initialAlpha = 1f), exit = fadeOut(androidx.compose.animation.core.tween(450))) { HaloSplash() }
         }
     }
@@ -283,7 +282,7 @@ fun GlassTvApp() {
 @Composable
 private fun NoticeHost(modifier: Modifier) {
     var text by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         GlassApp.playback.notices.collectLatest { msg ->
             text = msg
             delay(4_500)
@@ -302,7 +301,7 @@ private fun NoticeHost(modifier: Modifier) {
 private fun ProblemDialog(text: String, onDismiss: () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         val fr = remember { androidx.compose.ui.focus.FocusRequester() }
-        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
+        SafeEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
         androidx.compose.foundation.layout.Column(
             Modifier.widthIn(max = 640.dp).glass(corner = 22.dp).padding(28.dp),
         ) {
@@ -321,7 +320,7 @@ private fun ProblemDialog(text: String, onDismiss: () -> Unit) {
 private fun ReminderDialog(r: com.bscott.glasstv.data.Store.Reminder, onWatch: () -> Unit, onDismiss: () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         val fr = remember { androidx.compose.ui.focus.FocusRequester() }
-        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
+        SafeEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
         androidx.compose.foundation.layout.Column(Modifier.widthIn(max = 640.dp).glass(corner = 22.dp).padding(28.dp)) {
             val mins = ((r.start - System.currentTimeMillis()) / 60_000).toInt()
             T(if (mins >= 1) "Starting in $mins min" else "Starting now", size = 13.sp, color = G.TextDim)
@@ -341,7 +340,7 @@ private fun ReminderDialog(r: com.bscott.glasstv.data.Store.Reminder, onWatch: (
 private fun WhatsNewDialog(notes: String, onDismiss: () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         val fr = remember { androidx.compose.ui.focus.FocusRequester() }
-        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
+        SafeEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; requestFocusSafely(fr) }
         androidx.compose.foundation.layout.Column(
             Modifier.widthIn(max = 720.dp).glass(corner = 22.dp).padding(28.dp),
         ) {

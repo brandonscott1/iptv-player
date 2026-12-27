@@ -1,6 +1,5 @@
 package com.bscott.glasstv.ui
 
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -135,7 +133,7 @@ fun HomeScreen(nav: Navigator) {
     val favourites by repo.store.favourites.collectAsState()
     val now = rememberNow()
 
-    LaunchedEffect(Unit) { GlassApp.playback.stop() }
+    SafeEffect(Unit) { GlassApp.playback.stop() }
 
     val tmdb by repo.tmdb.collectAsState()
     val continueList = remember(progress, continueHidden) { repo.store.continueWatching() }
@@ -148,19 +146,19 @@ fun HomeScreen(nav: Navigator) {
                 id.startsWith("s:") -> cat.seriesByKey[id.removePrefix("s:")]?.let { Triple(id, null, it) }
                 else -> null
             }
-        }
+        }.uniqueBy { it.first }
     }
     val rows by repo.tmdbRows.collectAsState()
     val built: List<Hero> = remember(cat.series, cat.movies, continueList, tmdb, rows) { buildHeroes(nav, cat, continueList, tmdb, rows) }
     val cachedHeroes = remember { HeroCache.load(nav) }
     // Only real backdrops are worth remembering (not the plain-poster fallbacks of a half-loaded Home).
-    LaunchedEffect(built) {
+    SafeEffect(built) {
         if (built.size >= 3 && built.count { it.logo != null } >= 2) withContext(Dispatchers.IO) { HeroCache.save(built) }
     }
     val libraryLoaded by repo.libraryLoaded.collectAsState()
     val heroes: List<Hero> = if (built.isNotEmpty() || libraryLoaded) built else cachedHeroes
     // Logos, plots and full-size backdrops for the trending titles shown in the hero.
-    LaunchedEffect(rows.updatedAt, cat.movies, cat.series) {
+    SafeEffect(rows.updatedAt, cat.movies, cat.series) {
         rows.row("s-trending")?.items?.take(3)?.forEach { cat.seriesByKey[it.key]?.let { s -> repo.tmdbForSeries(s) } }
         rows.row("f-trending")?.items?.take(4)?.forEach { cat.movieByKey[it.key]?.let { m -> repo.tmdbForMovie(m) } }
     }
@@ -175,7 +173,7 @@ fun HomeScreen(nav: Navigator) {
     }
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
     val hero = heroes.getOrNull(heroIndex.coerceIn(0, (heroes.size - 1).coerceAtLeast(0)))
-    LaunchedEffect(heroIndex, heroes.size) {
+    SafeEffect(heroIndex, heroes.size) {
         if (heroes.size > 1 && !PreviewMode.enabled) {
             delay(9_000)
             heroIndex = (heroIndex + 1) % heroes.size
@@ -184,7 +182,7 @@ fun HomeScreen(nav: Navigator) {
 
     // Favourites first, then the last channel watched, then channels with something in the guide
     // right now (so cards have programme info/artwork), then the rest — up to 16.
-    val liveRow: List<Channel> by produceState(emptyList<Channel>(), cat.channels, cat.epg, favourites) {
+    val liveRow: List<Channel> by safeState(emptyList<Channel>(), cat.channels, cat.epg, favourites) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val out = LinkedHashMap<String, Channel>()
             cat.channels.forEach { if (it.key in favourites) out[it.key] = it }
@@ -200,13 +198,13 @@ fun HomeScreen(nav: Navigator) {
     }
 
     // Personal rows: the next episode of what you're watching, sport on now, recommendations.
-    val upNext by produceState(emptyList<com.bscott.glasstv.data.Repository.UpNextItem>(), progress, cat.series, continueHidden) {
+    val upNext by safeState(emptyList<com.bscott.glasstv.data.Repository.UpNextItem>(), progress, cat.series, continueHidden) {
         value = runCatching { repo.upNext(cat, progress) }.getOrDefault(emptyList())
     }
-    val sportRow: List<Channel> by produceState(emptyList<Channel>(), cat.channels, cat.epg, favourites, now / 60_000) {
+    val sportRow: List<Channel> by safeState(emptyList<Channel>(), cat.channels, cat.epg, favourites, now / 60_000) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { repo.liveSport(cat, favourites, now) }
     }
-    val becauseRows by produceState(emptyList<com.bscott.glasstv.data.TmdbRow>(), progress.size, cat.movies, cat.series, ratings) {
+    val becauseRows by safeState(emptyList<com.bscott.glasstv.data.TmdbRow>(), progress.size, cat.movies, cat.series, ratings) {
         value = runCatching { repo.becauseYouWatched(cat, progress) }.getOrDefault(emptyList())
     }
 
@@ -214,7 +212,7 @@ fun HomeScreen(nav: Navigator) {
 
     val listState = rememberLazyListState()
     var heroFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(heroFocused) {
+    SafeEffect(heroFocused) {
         if (heroFocused) {
             delay(120)
             listState.animateScrollToItem(0)
@@ -226,7 +224,7 @@ fun HomeScreen(nav: Navigator) {
     val dim by animateFloatAsState(if (scrolled) 0.55f else 0f, label = "dim")
 
     val primaryFr = remember { FocusRequester() }
-    LaunchedEffect(hero != null) { withFrameNanos { }; requestFocusSafely(primaryFr) }
+    SafeEffect(hero != null) { withFrameNanos { }; requestFocusSafely(primaryFr) }
     // Back from further down Home: straight back to the top (Watch now). From there, Back exits.
     BackToTop(enabled = !heroFocused) {
         listState.scrollToItem(0)
@@ -275,7 +273,7 @@ fun HomeScreen(nav: Navigator) {
                 }
             }
             if (upNext.isNotEmpty()) shelf("upnext", "Up Next") {
-                items(upNext, key = { it.episode.key }) { u ->
+                items(upNext.uniqueBy { it.episode.key }, key = { it.episode.key }) { u ->
                     val s = u.series
                     val ep = u.episode
                     val art = wideArt(rememberTitled(true, s.tmdbId ?: tmdb[s.key]?.id), ep.image ?: s.backdrop ?: s.cover)
@@ -311,11 +309,11 @@ fun HomeScreen(nav: Navigator) {
                 }
             }
             if (collections.isNotEmpty()) shelf("collections", "Film Collections") {
-                items(collections.take(20), key = { it.id }) { c ->
+                items(collections.take(20).uniqueBy { it.id }, key = { it.id }) { c ->
                     CollectionCard(c, modifier = Modifier.width(250.dp)) { nav.go(Route.Collection(c.id)) }
                 }
             }
-            (becauseRows.take(1) + homeRows.take(2) + becauseRows.drop(1) + homeRows.drop(2)).forEach { row ->
+            (becauseRows.take(1) + homeRows.take(2) + becauseRows.drop(1) + homeRows.drop(2)).uniqueBy { it.id }.forEach { row ->
                 shelf("tmdb-${row.id}", row.title) {
                     items(row.items, key = { it.key }) { it ->
                         val art = rememberCardArt(it)
@@ -648,13 +646,13 @@ private val liveTints = listOf(
 /** Live channel card: logo on a deep tinted card, LIVE badge, programme progress. */
 @Composable
 private fun LiveCard(cat: Catalogue, ch: Channel, now: Long, onClick: () -> Unit) {
-    LaunchedEffect(ch.key) { GlassApp.repo.requestShortEpg(ch) }
+    SafeEffect(ch.key) { GlassApp.repo.requestShortEpg(ch) }
     val (cur, _) = cat.nowNext(ch, now)
     val (a, b) = liveTints[ch.number.mod(liveTints.size)]
     // What's on, filling the card (TMDB artwork for the programme); channel logo in the corner.
     val repo = GlassApp.repo
     val title = cur?.title
-    val art by produceState(title?.let { repo.knownProgrammeArt(it) }, title) {
+    val art by safeState(title?.let { repo.knownProgrammeArt(it) }, title) {
         if (value == null && title != null && !repo.programmeArtMissing(title)) value = repo.programmeArt(title)
     }
     val backdrop = art?.backdrop

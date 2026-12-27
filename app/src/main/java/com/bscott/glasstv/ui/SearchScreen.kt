@@ -20,12 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -47,12 +45,12 @@ fun SearchScreen(nav: Navigator) {
     var query by rememberSaveable { mutableStateOf("") }
     var typing by rememberSaveable { mutableStateOf(true) }
     val boxFr = remember { FocusRequester() }
-    LaunchedEffect(typing) { if (!typing) { withFrameNanos { }; requestFocusSafely(boxFr) } }
+    SafeEffect(typing) { if (!typing) { withFrameNanos { }; requestFocusSafely(boxFr) } }
 
     val q = com.bscott.glasstv.data.ChannelMatcher.searchKey(query)
     // Searched in the background after a short pause in typing, against pre-lowercased names.
-    val results by produceState(SearchResults(), q, cat) {
-        if (q.length < 2) { value = SearchResults(); return@produceState }
+    val results by safeState(SearchResults(), q, cat) {
+        if (q.length < 2) { value = SearchResults(); return@safeState }
         kotlinx.coroutines.delay(220)
         // One low-priority search thread: a new letter cancels the previous scan, scans never pile
         // up, and the interface always wins the CPU.
@@ -71,9 +69,9 @@ fun SearchScreen(nav: Navigator) {
         }
     }
     // Actor search (TMDB): titles in your library with the person named, after the plain matches.
-    val person by produceState<com.bscott.glasstv.data.Repository.PersonResults?>(null, q, cat) {
+    val person by safeState<com.bscott.glasstv.data.Repository.PersonResults?>(null, q, cat) {
         value = null
-        if (q.length < 4) return@produceState
+        if (q.length < 4) return@safeState
         kotlinx.coroutines.delay(400)
         value = runCatching { GlassApp.repo.searchPerson(query.trim(), cat) }.getOrNull()
     }
@@ -98,7 +96,7 @@ fun SearchScreen(nav: Navigator) {
         if (q.length < 2 && recent.isNotEmpty()) {
             RailTitle("Recent searches")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(recent, key = { it }) { r -> PillButton(r, onClick = { query = r; typing = false }) }
+                items(recent.uniqueBy { it }, key = { it }) { r -> PillButton(r, onClick = { query = r; typing = false }) }
                 item(key = "clear") {
                     PillButton("Clear", onClick = { GlassApp.repo.store.clearRecentSearches(); recentVersion++ })
                 }
@@ -110,7 +108,7 @@ fun SearchScreen(nav: Navigator) {
         if (channels.isNotEmpty()) {
             RailTitle("Channels")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(channels, key = { it.key }) { ch ->
+                items(channels.uniqueBy { it.key }, key = { it.key }) { ch ->
                     val (cur, _) = cat.nowNext(ch, now)
                     FocusCard(onClick = { nav.go(Route.Live(ch.key, showList = false)) }, modifier = Modifier.width(200.dp).height(48.dp)) {
                         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +126,7 @@ fun SearchScreen(nav: Navigator) {
         if (films.isNotEmpty()) {
             RailTitle("Films")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(films, key = { it.key }) { m ->
+                items(films.uniqueBy { it.key }, key = { it.key }) { m ->
                     ArtCard(tmdbPoster(m.key, false, m.tmdbId, m.name, m.year, m.poster), m.name, listOfNotNull(m.year, rememberAgeRating(false, m.key, m.tmdbId, m.name, m.year)).joinToString(" · "), null, width = 96.dp, height = 144.dp) { nav.go(Route.Film(m.key)) }
                 }
             }
@@ -136,7 +134,7 @@ fun SearchScreen(nav: Navigator) {
         if (series.isNotEmpty()) {
             RailTitle("Series")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(series, key = { it.key }) { s ->
+                items(series.uniqueBy { it.key }, key = { it.key }) { s ->
                     ArtCard(tmdbPoster(s.key, true, s.tmdbId, s.name, s.year, s.cover), s.name, listOfNotNull(s.year, rememberAgeRating(true, s.key, s.tmdbId, s.name, s.year)).joinToString(" · "), null, width = 96.dp, height = 144.dp) { nav.go(Route.SeriesInfo(s.key)) }
                 }
             }
@@ -162,7 +160,7 @@ fun SearchScreen(nav: Navigator) {
     }
 
     // Remember searches that found something.
-    LaunchedEffect(results, person) {
+    SafeEffect(results, person) {
         if (q.length >= 2 && (channels.isNotEmpty() || films.isNotEmpty() || series.isNotEmpty() || person != null)) {
             GlassApp.repo.store.addRecentSearch(query)
             recentVersion++

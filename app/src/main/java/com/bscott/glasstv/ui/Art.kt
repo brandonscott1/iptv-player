@@ -2,7 +2,6 @@ package com.bscott.glasstv.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import com.bscott.glasstv.GlassApp
 import com.bscott.glasstv.data.TmdbArt
 import kotlinx.coroutines.delay
@@ -21,11 +20,11 @@ fun rememberTmdbArt(key: String, tv: Boolean, tmdbId: Int?, name: String, year: 
     val repo = GlassApp.repo
     val known = repo.knownArt(key)
     val initial = if (known != null || repo.artMissing(key)) ArtState(true, known) else ArtState(false, null)
-    val state by produceState(initial, key) {
-        if (value.resolved) return@produceState
+    val state by safeState(initial, key) {
+        if (value.resolved) return@safeState
         delay(180)
         val quick = withTimeoutOrNull(900) { repo.artFor(key, tv, tmdbId, name, year) }
-        if (quick != null) { value = ArtState(true, quick); return@produceState }
+        if (quick != null) { value = ArtState(true, quick); return@safeState }
         value = ArtState(true, null)
         repo.artFor(key, tv, tmdbId, name, year)?.let { value = ArtState(true, it) }
     }
@@ -48,11 +47,11 @@ fun rememberTitled(tv: Boolean, tmdbId: Int?): Titled {
     val known = tmdbId?.let { repo.knownTitledArt(tv, it) }
     val noTmdb = tmdbId == null || repo.tmdbKey().isBlank() || com.bscott.glasstv.PreviewMode.enabled
     val initial = if (known != null || noTmdb) Titled(true, known) else Titled(false, null)
-    val state by produceState(initial, tv, tmdbId) {
-        if (value.resolved || tmdbId == null) return@produceState
+    val state by safeState(initial, tv, tmdbId) {
+        if (value.resolved || tmdbId == null) return@safeState
         delay(120)
         val quick = withTimeoutOrNull(1_200) { repo.titledArt(tv, tmdbId) }
-        if (quick != null) { value = Titled(true, quick); return@produceState }
+        if (quick != null) { value = Titled(true, quick); return@safeState }
         value = Titled(true, null)
         repo.titledArt(tv, tmdbId)?.let { value = Titled(true, it) }
     }
