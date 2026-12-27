@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,7 +20,7 @@ import com.bscott.glasstv.GlassApp
 /** A title's age rating (UK, else US), looked up once and cached; null while unknown. */
 @Composable
 fun rememberAgeRating(tv: Boolean, key: String, tmdbId: Int?, name: String, year: String?): String? {
-    val r by produceState(GlassApp.repo.knownAgeRating(key), key) {
+    val r by safeState(GlassApp.repo.knownAgeRating(key), key) {
         value = runCatching { GlassApp.repo.ageRating(tv, key, tmdbId, name, year) }.getOrNull()
     }
     return r

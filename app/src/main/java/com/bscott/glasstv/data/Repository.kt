@@ -55,6 +55,9 @@ class Repository(private val context: Context) {
     val visible: StateFlow<Catalogue> = combine(_catalogue, store.hidden, store.active, _kids) { c, h, p, k ->
         val shown = applyHidden(c, h)
         val result = (if (p.kids) applyKids(shown, k) else shown).warm()
+        // Detail pages look titles up in the full library: have that ready too, not built on a click.
+        if (c.movies !== result.movies) c.movieByKey
+        if (c.series !== result.series) c.seriesByKey
         // Old libraries go as soon as they're replaced (everything here can be rebuilt).
         IndexCache.keepOnly(c, shown, result)
         matchers = matchers.filter { m -> listOf(c, shown, result).any { it.movies === m.first.first && it.series === m.first.second } }
@@ -124,8 +127,8 @@ class Repository(private val context: Context) {
         }
         val channels = c.channels.filter { isKidsChannel(it) }
         val groups = channels.mapNotNullTo(LinkedHashSet()) { it.group }
-        val movies = k?.films?.mapNotNull { c.movieByKey[it] }.orEmpty()
-        val series = k?.series?.mapNotNull { c.seriesByKey[it] }.orEmpty()
+        val movies = k?.films?.distinct()?.mapNotNull { c.movieByKey[it] }.orEmpty()
+        val series = k?.series?.distinct()?.mapNotNull { c.seriesByKey[it] }.orEmpty()
         val out = c.copy(
             channels = channels,
             channelGroups = c.channelGroups.filter { it in groups },
@@ -215,7 +218,8 @@ class Repository(private val context: Context) {
                 withContext(Background.dispatcher) {
                     val cat = _catalogue.value
                     loadVerdicts()
-                    fun inKidsCategory(cats: List<String?>) = cats.any { it != null && KIDS_CATEGORY.containsMatchIn(it) }
+                    val known = HashMap<String, Boolean>() // a few hundred categories, not 97,000 checks
+                    fun inKidsCategory(cats: List<String?>) = cats.any { it != null && known.getOrPut(it) { KIDS_CATEGORY.containsMatchIn(it) } }
                     val films = cat.movies.filter { m -> verdictOf(m.key) == 'y' || (verdictOf(m.key) == null && inKidsCategory(listOf(m.category) + m.sources.map { it.category })) }.map { it.key }
                     val series = cat.series.filter { sItem -> verdictOf(sItem.key) == 'y' || (verdictOf(sItem.key) == null && inKidsCategory(listOf(sItem.category) + sItem.versions.map { it.category })) }.map { it.key }
                     _kids.value = KidsSet(films, series)
@@ -231,12 +235,13 @@ class Repository(private val context: Context) {
                 val c = a.getJSONObject(i)
                 FilmCollection(c.getInt("id"), c.getString("name"), c.optString("overview").ifBlank { null },
                     c.optString("poster").ifBlank { null }, c.optString("backdrop").ifBlank { null }, c.getJSONArray("films").strings())
-            }
+            }.distinctBy { it.id }
         }
     }
 
     private suspend fun buildKids(cat: Catalogue) = withContext(Background.dispatcher) {
-        fun inKidsCategory(cats: List<String?>) = cats.any { it != null && KIDS_CATEGORY.containsMatchIn(it) }
+        val known = HashMap<String, Boolean>()
+        fun inKidsCategory(cats: List<String?>) = cats.any { it != null && known.getOrPut(it) { KIDS_CATEGORY.containsMatchIn(it) } }
         // Only the keys that are in a children's category (a small share of the library).
         val filmKidsCat = cat.movies.filter { m -> inKidsCategory(listOf(m.category) + m.sources.map { it.category }) }.mapTo(HashSet()) { it.key }
         val seriesKidsCat = cat.series.filter { sItem -> inKidsCategory(listOf(sItem.category) + sItem.versions.map { it.category }) }.mapTo(HashSet()) { it.key }
@@ -556,7 +561,7 @@ class Repository(private val context: Context) {
                 universes.add(FilmCollection(uid, title, null, owned.first().second.poster, art, owned.map { it.first.key }))
             }
         }
-        val list = universes + found.sortedByDescending { it.second }.map { it.first }
+        val list = (universes + found.sortedByDescending { it.second }.map { it.first }).distinctBy { it.id }
         _collections.value = list
         runCatching {
             collectionsFile.writeText(org.json.JSONObject().apply {
@@ -608,7 +613,28 @@ class Repository(private val context: Context) {
             if (freed > 1_000_000) Diag.log("Storage", "Cleared ${freed / 1_000_000} MB of old cached data")
         }
         loadJob?.cancel()
-        loadJob = scope.launch { guarded { if (showSavedLibrary()) load(force = false) } }
+        loadJob = scope.launch { guarded { if (showSavedLibrary()) update() } }
+    }
+
+    /** When the library was last fetched from the provider (0 = never). */
+    @Volatile private var libraryAt = 0L
+
+    /**
+     * Fetches the library now if there isn't one yet; otherwise waits until the remote has been
+     * still for a while with nothing playing, then updates it on one low-priority thread. (It used
+     * to start the moment Halo opened, alongside everything Home needs, which made the first minute
+     * slow and could run the Fire Stick out of memory if you pressed play.)
+     */
+    private suspend fun update() {
+        if (_catalogue.value.channels.isEmpty()) { load(force = false); return }
+        Background.awaitRefreshMoment(System.currentTimeMillis() - libraryAt)
+        withContext(Background.refreshDispatcher) { load(force = false) }
+    }
+
+    /** Halo came back on screen: update an old library (Halo can stay open in the background for days). */
+    fun refreshIfDue() {
+        if (loadJob?.isActive == true || libraryAt == 0L || System.currentTimeMillis() - libraryAt < SNAPSHOT_REFRESH_MS) return
+        loadJob = scope.launch { guarded { update() } }
     }
 
     /**
@@ -623,8 +649,9 @@ class Repository(private val context: Context) {
             if (early.providersSig == providersSig() && early.channels.isNotEmpty() &&
                 tidyPrefs0.getString("snapshotTidy", null) == "${early.savedAt}:$TITLES_VERSION"
             ) {
+                // Channels were saved with their logos already matched: no need to do all 41,000 again.
                 _catalogue.value = Catalogue(
-                    channels = withCleanLogos(early.channels), channelGroups = early.channelGroups,
+                    channels = early.channels, channelGroups = early.channelGroups,
                     movies = early.movies, movieCategories = early.movieCategories,
                     series = early.series, seriesCategories = early.seriesCategories,
                     epgLoading = true,
@@ -635,13 +662,14 @@ class Repository(private val context: Context) {
             }
         }
         if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
+            libraryAt = snap.savedAt
             // Names/versions in the saved library are tidied once per saved copy (and again only
             // when the tidying rules change), not on every start: thousands of regex passes.
             val tidyKey = "${snap.savedAt}:$TITLES_VERSION"
             val tidyPrefs = context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE)
             if (tidyPrefs.getString("snapshotTidy", null) == tidyKey) {
                 val c = Catalogue(
-                    channels = if (shownEarly) _catalogue.value.channels else withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
+                    channels = if (shownEarly) _catalogue.value.channels else snap.channels, channelGroups = snap.channelGroups,
                     movies = snap.movies, movieCategories = snap.movieCategories,
                     series = snap.series, seriesCategories = snap.seriesCategories,
                     epg = snap.epg, accounts = snap.accounts,
@@ -710,6 +738,13 @@ class Repository(private val context: Context) {
             val what = "${t.javaClass.simpleName}${t.message?.let { ": " + it.take(140) }.orEmpty()}"
             val where = t.stackTrace.firstOrNull { it.className.startsWith("com.bscott") }?.let { " · ${it.fileName}:${it.lineNumber}" }.orEmpty()
             Log.e(TAG, "Library load failed", t)
+            if (_catalogue.value.channels.isNotEmpty()) {
+                // An update failed: you still have the library from before, so just note it.
+                Diag.log("Library", "Update stopped, kept the library you had: ${Diag.redact(what)}$where")
+                _libraryLoaded.value = true
+                _catalogue.update { it.copy(loading = false, epgLoading = false, status = "") }
+                return
+            }
             Diag.recordProblem("Library didn't load · ${Diag.redact(what)}$where")
             Diag.log("Library", "Load failed: ${Diag.redact(what)}$where")
             _libraryLoaded.value = true
@@ -726,7 +761,7 @@ class Repository(private val context: Context) {
     } catch (e: Throwable) { // includes running out of memory on a huge saved copy
         Log.w(TAG, "Saved library unreadable, reloading", e)
         Diag.log("Library", "Saved library unreadable, reloading (${e.message})")
-        snapshotFile.delete()
+        if (e !is OutOfMemoryError) snapshotFile.delete()
         null
     }
 
@@ -749,8 +784,10 @@ class Repository(private val context: Context) {
             // Lists saved here are already tidy (parsers and merges apply the same rules).
             context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE).edit()
                 .putString("snapshotTidy", "$savedAt:$TITLES_VERSION").apply()
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // a full disk, or out of memory: keep the previous saved copy
             Log.w(TAG, "Could not save library", e)
+            Diag.log("Library", "Couldn't save the library: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
+            runCatching { File(snapshotFile.path + ".tmp").delete() }
         }
     } }
 
@@ -788,6 +825,7 @@ class Repository(private val context: Context) {
         _libraryLoaded.value = true
         enrichInBackground(_catalogue.value)
         updateBetweenPlayback(hadLibrary, force) { f -> loadEpg(providers, _catalogue.value.channels, f) }
+        libraryAt = System.currentTimeMillis()
         val rt = Runtime.getRuntime()
         Diag.log("Memory", "Library updated: ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} of ${rt.maxMemory() / 1_048_576} MB in use")
     }
@@ -804,6 +842,8 @@ class Repository(private val context: Context) {
             Background.awaitNoPlayback()
             if (Background.unlessPlaybackStarts { part(f) }) return
             f = false
+            // Not the moment the video ends either: you're probably choosing the next one.
+            Background.awaitRefreshMoment(System.currentTimeMillis() - libraryAt)
             _catalogue.update { it.copy(loading = false, status = "") }
         }
     }
@@ -865,6 +905,12 @@ class Repository(private val context: Context) {
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: OutOfMemoryError) {
+                // With a library already on screen: stop here and keep it. Without: show what came through.
+                if (hadLibrary) throw e
+                Log.w(TAG, "Provider ${cfg.name} too big", e)
+                errors.add("${cfg.name}: too big for this device's memory")
+                Diag.log("Library", "${cfg.name}: ran out of memory while loading")
             } catch (e: Exception) {
                 Log.w(TAG, "Provider ${cfg.name} failed", e)
                 errors.add("${cfg.name}: ${e.message ?: "could not load"}")
@@ -873,7 +919,13 @@ class Repository(private val context: Context) {
         }
 
         stopIfCancelled()
-        val channels = reuseItems(old.channels, old.channelByKey, withCleanLogos(ChannelMatcher.merge(liveByProvider))) { it.key }
+        val fresh = withCleanLogos(ChannelMatcher.merge(liveByProvider))
+        // The provider didn't answer: keep your channels (as for films and series below). Not if they
+        // came from a provider you've since removed.
+        val ids = providers.mapTo(HashSet()) { it.id }
+        val keepChannels = fresh.isEmpty() && old.channels.firstOrNull()?.sources?.any { it.providerId in ids } == true
+        if (keepChannels) Diag.log("Library", "Channels didn't come through this time – kept the ${old.channels.size} you had")
+        val channels = if (keepChannels) old.channels else reuseItems(old.channels, old.channelByKey, fresh) { it.key }
         val groups = channels.mapNotNull { it.group }.distinct()
         // A refresh that couldn't fetch films/series keeps the ones you already had, instead of
         // replacing your library with nothing (and saving that).
@@ -882,8 +934,11 @@ class Repository(private val context: Context) {
         val keepSeries = (seriesFailed || allSeries.isEmpty()) && old.series.isNotEmpty()
         if (keepFilms) Diag.log("Library", "Films didn't come through this time – kept the ${old.movies.size} you had")
         if (keepSeries) Diag.log("Library", "Series didn't come through this time – kept the ${old.series.size} you had")
-        val movies = if (keepFilms) old.movies else reuseItems(old.movies, oldFilms, mergeMovies(allMovies)) { it.key }
-        val series = if (keepSeries) old.series else reuseItems(old.series, oldSeries, mergeSeries(allSeries)) { it.key }
+        stopIfCancelled()
+        val movies = if (keepFilms) old.movies else reuseItems(old.movies, oldFilms, mergeMovies(allMovies, ::stopIfCancelled)) { it.key }
+        stopIfCancelled()
+        val series = if (keepSeries) old.series else reuseItems(old.series, oldSeries, mergeSeries(allSeries, ::stopIfCancelled)) { it.key }
+        stopIfCancelled()
 
         _catalogue.value = Catalogue(
             loading = false,
@@ -907,10 +962,11 @@ class Repository(private val context: Context) {
      * versions of it. Versions are ordered English/untagged first, then best quality first, so
      * Play picks the best one and the player fails over through the rest.
      */
-    private fun mergeMovies(all: List<VodItem>): List<VodItem> {
+    private fun mergeMovies(all: List<VodItem>, check: () -> Unit = {}): List<VodItem> {
         val map = LinkedHashMap<String, VodItem>()
         val byTmdb = HashMap<Int, String>()
         for (m in all) {
+            check()
             val key = m.tmdbId?.let { byTmdb[it] } ?: m.key
             val existing = map[key]
             map[key] = if (existing == null) m else existing.copy(
@@ -927,10 +983,11 @@ class Repository(private val context: Context) {
     }
 
     /** Same for series: copies become [SeriesItem.versions]; the first (best) one is shown. */
-    private fun mergeSeries(all: List<SeriesItem>): List<SeriesItem> {
+    private fun mergeSeries(all: List<SeriesItem>, check: () -> Unit = {}): List<SeriesItem> {
         val map = LinkedHashMap<String, SeriesItem>()
         val byTmdb = HashMap<Int, String>()
         for (s in all) {
+            check()
             val key = s.tmdbId?.let { byTmdb[it] } ?: s.key
             val existing = map[key]
             map[key] = if (existing == null) s else existing.copy(
@@ -1105,11 +1162,12 @@ class Repository(private val context: Context) {
 
     suspend fun seriesDetail(item: SeriesItem): SeriesDetail = withContext(Dispatchers.IO) {
         item.m3uEpisodes?.let { eps ->
-            return@withContext SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, eps.groupBy { it.season }.toSortedMap())
+            return@withContext SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, uniqueEpisodes(eps).groupBy { it.season }.toSortedMap())
         }
         val cfg = store.providers.value.firstOrNull { it.id == item.providerId }
             ?: return@withContext SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, emptyMap())
-        XtreamClient(cfg, cache).seriesDetail(item)
+        val d = XtreamClient(cfg, cache).seriesDetail(item)
+        d.copy(seasons = d.seasons.mapValues { (_, eps) -> uniqueEpisodes(eps) })
     }
 
     fun clearCache() = cache.clear()
@@ -1232,6 +1290,7 @@ class Repository(private val context: Context) {
      * (including ones added since — new episodes show up here). Most recent first.
      */
     suspend fun upNext(cat: Catalogue, progress: Map<String, WatchProgress>, limit: Int = 12): List<UpNextItem> = withContext(Dispatchers.IO) {
+        Background.settle() // up to 20 series pages to read: after Home is up, not while it's coming up
         val cutoff = System.currentTimeMillis() - 120L * 24 * 60 * 60 * 1000
         val latest = progress.values.asSequence()
             .filter { it.kind == "episode" && it.updatedAt > cutoff }
@@ -1253,6 +1312,7 @@ class Repository(private val context: Context) {
     /** "Because you watched X": TMDB recommendations for your two latest titles, kept to what you have. */
     suspend fun becauseYouWatched(cat: Catalogue, progress: Map<String, WatchProgress>): List<TmdbRow> = withContext(Dispatchers.IO) {
         val client = tmdbClient() ?: return@withContext emptyList()
+        Background.settle()
         val seen = progress.values.mapTo(HashSet()) { it.refKey }
         // Thumbs: liked titles lead ("Because you liked…"); disliked ones never seed and never appear.
         val ratings = store.ratings.value
@@ -1310,7 +1370,7 @@ class Repository(private val context: Context) {
             else {
                 // Rows don't repeat each other's titles.
                 usedKeys.addAll(items.take(8).map { it.key })
-                TmdbRow("byw-${refKey}", "Because you ${if (liked) "liked" else "watched"} ${ChannelMatcher.displayTitle(name)}", tv, items)
+                TmdbRow("byw-$kind-$refKey", "Because you ${if (liked) "liked" else "watched"} ${ChannelMatcher.displayTitle(name)}", tv, items)
             }
         }
     }
@@ -1333,7 +1393,8 @@ class Repository(private val context: Context) {
     suspend fun nextEpisode(series: SeriesItem, season: Int, episode: Int): Episode? {
         val seasons = runCatching { seriesDetail(seriesAsChosen(series)) }.getOrNull()?.seasons ?: return null
         val ordered = seasons.toSortedMap().values.flatMap { eps -> eps.sortedBy { it.episode } }
-        val i = ordered.indexOfFirst { it.season == season && it.episode == episode }
+        // The one after the last copy of this episode (some providers list an episode twice).
+        val i = ordered.indexOfLast { it.season == season && it.episode == episode }
         return if (i >= 0) ordered.getOrNull(i + 1) else null
     }
 
@@ -1397,18 +1458,14 @@ class Repository(private val context: Context) {
     private val _tmdbRowsBusy = MutableStateFlow(false)
     val tmdbRowsBusy: StateFlow<Boolean> = _tmdbRowsBusy
 
-    /** Frees what can be rebuilt on demand (title-matching indexes over the whole library). */
-    fun trimMemory() {
-        matchers = emptyList()
-    }
+    private val matcherLock = Any()
 
     private fun matcherOf(cat: Catalogue): LibraryMatcher {
-        // Lock-free cache (an immutable list swapped whole): trimMemory() is called from the
-        // interface thread and must never wait for a matcher being built.
-        matchers.firstOrNull { it.first.first === cat.movies && it.first.second === cat.series }?.let { return it.second }
-        val m = LibraryMatcher(cat)
-        matchers = (listOf((cat.movies to cat.series) to m) + matchers).take(2)
-        return m
+        fun ready() = matchers.firstOrNull { it.first.first === cat.movies && it.first.second === cat.series }?.second
+        // Built once, however many rows ask at the same time (never called from the interface thread).
+        return ready() ?: synchronized(matcherLock) {
+            ready() ?: LibraryMatcher(cat).also { matchers = (listOf((cat.movies to cat.series) to it) + matchers).take(2) }
+        }
     }
 
     /** Rows matched against what this profile can see (hidden categories/languages respected). */
@@ -1428,6 +1485,8 @@ class Repository(private val context: Context) {
         if (rowsJob?.isActive == true) return
         rowsJob = scope.launch {
             loadTmdbLists(cachedOnly = true, force = false)
+            // Rows from last time are showing: check TMDB for newer ones once things are quiet.
+            if (_tmdbLists.value.items.isNotEmpty()) { Background.settle(30_000); Background.awaitNoPlayback() }
             while (true) {
                 loadTmdbLists(cachedOnly = false, force = false)
                 kotlinx.coroutines.delay(60 * 60 * 1000L) // only lists past their refresh age are fetched again
@@ -1542,11 +1601,37 @@ class Repository(private val context: Context) {
         if (tmdbClient() == null) return
         enrichJob?.cancel()
         enrichJob = scope.launch {
+            // What you're in the middle of first; the newest titles once Home has settled.
             val progressRefs = store.progress.value.values.sortedByDescending { it.updatedAt }.map { it.refKey }.distinct().take(12)
-            val series = (progressRefs.mapNotNull { cat.seriesByKey[it] } + cat.series.take(24)).distinctBy { it.key }
-            val movies = (progressRefs.mapNotNull { cat.movieByKey[it] } + cat.movies.take(24)).distinctBy { it.key }
-            for (s in series) { tmdbForSeries(s); kotlinx.coroutines.delay(40) }
-            for (m in movies) { tmdbForMovie(m); kotlinx.coroutines.delay(40) }
+            enrich(progressRefs.mapNotNull { cat.seriesByKey[it] }, progressRefs.mapNotNull { cat.movieByKey[it] })
+            Background.settle(12_000)
+            Background.awaitNoPlayback()
+            enrich(cat.series.take(24), cat.movies.take(24))
+        }
+    }
+
+    /** Looks these up and publishes them together: each change to [tmdb] redraws Home. */
+    private suspend fun enrich(series: List<SeriesItem>, movies: List<VodItem>) {
+        val client = tmdbClient() ?: return
+        val found = HashMap<String, TmdbInfo>()
+        fun publish() {
+            if (found.isEmpty()) return
+            val add = HashMap(found)
+            found.clear()
+            _tmdb.update { it + add }
+        }
+        suspend fun look(key: String, ask: () -> TmdbInfo?) {
+            if (key in _tmdb.value || key in tmdbMisses) return
+            val info = runCatching(ask).getOrNull()
+            if (info == null) tmdbMisses.add(key) else found[key] = info
+            if (found.size >= 8) publish()
+            kotlinx.coroutines.delay(60)
+        }
+        try {
+            for (s in series) look(s.key) { client.series(s.name, s.year) }
+            for (m in movies) look(m.key) { client.movie(m.name, m.year) }
+        } finally {
+            publish()
         }
     }
 
@@ -1665,7 +1750,7 @@ class Repository(private val context: Context) {
     fun setCollectionsForPreview(list: List<FilmCollection>) { _collections.value = list }
 
     companion object {
-        /** Bump when display-title or version-ordering rules change, so saved libraries get re-tidied. */
+        /** Bump when display-title, version-ordering or logo rules change, so saved libraries get re-tidied. */
         const val TITLES_VERSION = 6
         private const val TAG = "Repository"
         /** Saved library older than this is refreshed quietly in the background. */

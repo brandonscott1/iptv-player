@@ -113,8 +113,14 @@ class LibraryMatcher(cat: Catalogue) {
     private val series = cat.series
     private val movieIds = Index(movies.size) { movies[it].tmdbId }
     private val seriesIds = Index(series.size) { series[it].tmdbId }
-    private val movieTitles = Index(movies.size) { key(movies[it].name).hashCode() }
-    private val seriesTitles = Index(series.size) { key(series[it].name).hashCode() }
+    private val movieTitles: Index
+    private val seriesTitles: Index
+
+    init {
+        val keys = TitleKeys()
+        movieTitles = Index(movies.size) { keys.hash(movies[it].name) }
+        seriesTitles = Index(series.size) { keys.hash(series[it].name) }
+    }
 
     /**
      * Item positions sorted by a number (TMDB id, or hash of the title): 8 bytes a title, where maps

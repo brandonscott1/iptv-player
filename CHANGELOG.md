@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1 – Crash review and lighter start-up
+
+- **Start-up:** the library update no longer starts the moment Halo opens. It waits until the remote has been still
+  for a while and nothing is playing (sooner if the library is over a day old), and runs at low priority. Channel logos
+  are no longer re-matched at every start, and the title index is ~20 times quicker (`TitleKeys`, checked against the
+  full rules). Up Next, Because you watched and artwork look-ups start once Home has settled.
+- **Crashes fixed:** series with an episode listed twice; repeated cast members, collections, or films sharing a name
+  with no poster; stream types Halo has no player for; errors in screen work (`SafeEffect`, `safeState`,
+  `rememberSafeScope` replace the Compose originals, which close the app on any error); a failed button press.
+- **Library:** an update that fails, runs out of memory or finds the provider offline keeps what you had, channels included.
+- **Films and Series** make their cards as they scroll into view instead of building a list of the whole library.
+- **If it does crash:** Halo notes where, then reopens itself (once a minute at most). After a freeze or a
+  memory kill it asks Android why it closed and shows that next time.
+- **Tests:** `CrashTest` opens every screen with bad data, then presses random buttons while the library changes
+  underneath. It must pass before a build is published.
+
 ## 2.1.130
 
 - **Fixed the memory leak** behind the lag, dropped frames and crashes: lookup tables kept up to

@@ -15,10 +15,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -42,9 +40,9 @@ fun DiagnosticsScreen(nav: Navigator) {
     val logVersion by Diag.version.collectAsState()
     val log = remember(logVersion) { Diag.all() }
     val kidsCheck by repo.kidsCheck.collectAsState()
-    val tmdb by produceState("Checking…") { value = repo.verifyTmdb()?.let { "Not working – $it" } ?: "Working" }
+    val tmdb by safeState("Checking…") { value = repo.verifyTmdb()?.let { "Not working – $it" } ?: "Working" }
     val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(fr) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(fr) }
     val time = remember { SimpleDateFormat("EEE d MMM HH:mm:ss", Locale.UK) }
     val date = remember { SimpleDateFormat("d MMM yyyy", Locale.UK) }
     val rt = Runtime.getRuntime()
@@ -62,7 +60,7 @@ fun DiagnosticsScreen(nav: Navigator) {
             Line("Halo", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
             Line("Device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
             Line("Memory", "${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} MB used of ${rt.maxMemory() / 1_048_576} MB")
-            val smooth = produceState<Int?>(null) { while (true) { value = com.bscott.glasstv.data.Smoothness.slowPercent(); kotlinx.coroutines.delay(2_000) } }.value
+            val smooth = safeState<Int?>(null) { while (true) { value = com.bscott.glasstv.data.Smoothness.slowPercent(); kotlinx.coroutines.delay(2_000) } }.value
             Line("Smoothness", smooth?.let { "$it% slow frames in the last minute" + if (it <= 5) " · good" else if (it <= 15) " · a bit choppy" else " · laggy" } ?: "Move around the app to measure")
             Line("Background work", if (com.bscott.glasstv.data.Background.paused) "Paused (remote in use, playing, or memory tight)" else "Running (low priority)")
             val ps = com.bscott.glasstv.player.PlaybackStats

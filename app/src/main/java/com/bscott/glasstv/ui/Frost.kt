@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,17 +63,17 @@ fun FrostedBackdrop(url: String?, scrims: List<Brush> = emptyList(), content: @C
     val frost = remember { FrostState() }
     val context = LocalContext.current
     val density = LocalDensity.current
-    LaunchedEffect(url) {
+    SafeEffect(url) {
         frost.bitmap = null
-        if (url.isNullOrBlank()) return@LaunchedEffect
+        if (url.isNullOrBlank()) return@SafeEffect
         val request = ImageRequest.Builder(context)
             .data(url)
             .size(FROST_W, FROST_H)
             .scale(Scale.FILL)
             .allowHardware(false)
             .build()
-        val result = context.imageLoader.execute(request) as? SuccessResult ?: return@LaunchedEffect
-        val bmp = runCatching { result.drawable.toBitmap() }.getOrNull() ?: return@LaunchedEffect
+        val result = context.imageLoader.execute(request) as? SuccessResult ?: return@SafeEffect
+        val bmp = runCatching { result.drawable.toBitmap() }.getOrNull() ?: return@SafeEffect
         frost.bitmap = withContext(Dispatchers.Default) {
             runCatching {
                 val blurred = Blur.vivid(Blur.cropAndBlur(bmp, FROST_W, FROST_H, radius = 7)).asImageBitmap()

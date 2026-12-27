@@ -45,11 +45,9 @@ import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -314,7 +312,7 @@ fun KidsHomeScreen(nav: Navigator) {
             .take(20).toList()
     }
     // "Because you watched": recommendations matched against the kid-safe library only.
-    val because by produceState(emptyList<com.bscott.glasstv.data.TmdbRow>(), progress.size, cat.movies, cat.series) {
+    val because by safeState(emptyList<com.bscott.glasstv.data.TmdbRow>(), progress.size, cat.movies, cat.series) {
         value = runCatching { repo.becauseYouWatched(cat, progress) }.getOrDefault(emptyList())
     }
     val rows = remember(cat, again, because) { kidsHomeRows(cat, again, because) }
@@ -329,7 +327,7 @@ fun KidsHomeScreen(nav: Navigator) {
     var lastKey by rememberSaveable { mutableStateOf<String?>(null) }
     val lastFr = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         withFrameNanos { }
         val restored = lastKey != null && runCatching { lastFr.requestFocus() }.isSuccess
         if (!restored) requestFocusSafely(bubbleFr.getValue(tab))
@@ -386,6 +384,16 @@ fun KidsHomeScreen(nav: Navigator) {
         }
     }
 
+    // The full lists in threes, worked out once per tab rather than on every redraw.
+    val tabLines: List<List<KidsItem>> = remember(tab, cat.series, cat.movies, cat.channels) {
+        val all: List<KidsItem> = when (tab) {
+            KidsTab.HOME -> emptyList()
+            KidsTab.SHOWS -> MappedList(cat.series) { KidsItem.Show(it) }
+            KidsTab.FILMS -> MappedList(cat.movies) { KidsItem.Film(it) }
+            else -> MappedList(cat.channels) { KidsItem.Channel(it) }
+        }
+        all.chunked(3)
+    }
     KidsBackground {
         androidx.compose.foundation.lazy.LazyColumn(
             state = list,
@@ -416,7 +424,7 @@ fun KidsHomeScreen(nav: Navigator) {
                 readying && tab != KidsTab.LIVE -> item(key = "ready") { ReadyingMessage("Getting your shows ready…") }
                 tab == KidsTab.HOME -> {
                     if (rows.isEmpty()) item(key = "empty") { ReadyingMessage(if (cat.loading) "Getting your shows ready…" else "Nothing here yet") }
-                    rows.forEach { row ->
+                    rows.uniqueBy { it.id }.forEach { row ->
                         item(key = "row-" + row.id) {
                             Column(Modifier.padding(top = 10.dp)) {
                                 KidsText(row.title, 26.sp, modifier = Modifier.padding(horizontal = G.SafeH))
@@ -424,22 +432,17 @@ fun KidsHomeScreen(nav: Navigator) {
                                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                                     contentPadding = PaddingValues(horizontal = G.SafeH, vertical = 16.dp),
                                 ) {
-                                    items(row.items, key = { it.key }) { item -> Box(Modifier.width(300.dp)) { Tile(item) } }
+                                    items(row.items.uniqueBy { it.key }, key = { it.key }) { item -> Box(Modifier.width(300.dp)) { Tile(item) } }
                                 }
                             }
                         }
                     }
                 }
                 else -> {
-                    val all: List<KidsItem> = when (tab) {
-                        KidsTab.SHOWS -> cat.series.map { KidsItem.Show(it) }
-                        KidsTab.FILMS -> cat.movies.map { KidsItem.Film(it) }
-                        else -> cat.channels.map { KidsItem.Channel(it) }
-                    }
-                    if (all.isEmpty()) item(key = "empty") {
+                    if (tabLines.isEmpty()) item(key = "empty") {
                         ReadyingMessage(if (tab == KidsTab.LIVE) "No children's channels found" else "Nothing here yet")
                     }
-                    items(all.chunked(3), key = { it.first().key }) { line ->
+                    items(tabLines, key = { it.first().key }) { line ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(30.dp),
                             modifier = Modifier.padding(horizontal = G.SafeH).padding(top = 12.dp, bottom = 10.dp),
@@ -511,7 +514,7 @@ fun KidsSeriesScreen(nav: Navigator, key: String) {
     val progress by repo.store.progress.collectAsState()
     val tmdb by repo.tmdb.collectAsState()
     val item = cat.seriesByKey[key]
-    val detail by produceState<SeriesDetail?>(null, item?.key) {
+    val detail by safeState<SeriesDetail?>(null, item?.key) {
         value = item?.let { runCatching { repo.seriesDetail(repo.seriesAsChosen(it)) }.getOrNull() }
     }
     val seasons = detail?.seasons?.keys?.sorted().orEmpty()
@@ -523,7 +526,7 @@ fun KidsSeriesScreen(nav: Navigator, key: String) {
     val shownSeason = season ?: lastSeason?.takeIf { it in seasons } ?: seasons.firstOrNull()
     val episodes: List<Episode> = shownSeason?.let { detail?.seasons?.get(it) }.orEmpty()
     val firstFr = remember { FocusRequester() }
-    LaunchedEffect(episodes.isNotEmpty()) { if (episodes.isNotEmpty()) { withFrameNanos { }; requestFocusSafely(firstFr) } }
+    SafeEffect(episodes.isNotEmpty()) { if (episodes.isNotEmpty()) { withFrameNanos { }; requestFocusSafely(firstFr) } }
 
     KidsBackground {
         if (item == null) {
@@ -559,10 +562,10 @@ fun KidsSeriesScreen(nav: Navigator, key: String) {
                     verticalArrangement = Arrangement.spacedBy(26.dp),
                     modifier = Modifier.fillMaxSize().pageKeys(rows = 2),
                 ) {
-                    items(episodes, key = { it.key }) { ep ->
+                    items(episodes.uniqueBy { it.key }, key = { it.key }) { ep ->
                         val p = progress[ep.key]
                         run {
-                            KidsEpisodeTile(ep, p, detail?.backdrop ?: item.cover, if (ep == episodes.first()) firstFr else null) {
+                            KidsEpisodeTile(ep, p, detail?.backdrop ?: item.cover, if (ep == episodes.firstOrNull()) firstFr else null) {
                                 nav.go(
                                     Route.Play(
                                         PlayRequest(

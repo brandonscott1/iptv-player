@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +51,7 @@ data class MenuOption(val label: String, val icon: ImageVector? = null, val onCl
 @Composable
 fun OptionsDialog(title: String, subtitle: String? = null, options: List<MenuOption>, onDismiss: () -> Unit) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(first) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(first) }
     Dialog(onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalFrost provides null) {
             Column(
@@ -105,7 +104,7 @@ fun HiddenScreen(nav: Navigator) {
     else hidden.groups.count { it.startsWith(kindOf(t) + ":") }
 
     val tabFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(tabFr) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(tabFr) }
 
     Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH).padding(top = G.SafeV, bottom = G.SafeV - 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -160,7 +159,7 @@ fun HiddenScreen(nav: Navigator) {
                 }
                 if (names.isEmpty()) T(if (cat.loading) "Loading…" else "No categories.", size = 14.sp, color = G.TextDim)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                    items(names, key = { it }) { name ->
+                    items(names.uniqueBy { it }, key = { it }) { name ->
                         val isHidden = hidden.group(kind, name)
                         val lang = remember(name) { com.bscott.glasstv.data.Languages.detect(name) }
                         val byLanguage = !isHidden && hidden.langHidden(lang)

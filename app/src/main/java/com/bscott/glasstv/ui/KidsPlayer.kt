@@ -191,7 +191,7 @@ fun KidsUpNext(
                 contentPadding = PaddingValues(horizontal = 64.dp, vertical = 14.dp),
                 modifier = Modifier.onFocusChanged { onFocusedChange(it.hasFocus) },
             ) {
-                itemsIndexed(picks, key = { _, p -> p.key }) { i, p ->
+                itemsIndexed(picks.uniqueBy { it.key }, key = { _, p -> p.key }) { i, p ->
                     Box(Modifier.width(if (i == 0) 360.dp else 300.dp)) {
                         KidsTile(
                             p.image, p.logo, p.title, KidsTileColours[i % KidsTileColours.size],

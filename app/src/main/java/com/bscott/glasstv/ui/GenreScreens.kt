@@ -20,11 +20,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -59,10 +57,10 @@ fun genreName(tv: Boolean, id: Int): String =
 fun GenresGrid(tv: Boolean, state: LazyGridState, nav: Navigator) {
     val repo = GlassApp.repo
     val cat by repo.visible.collectAsState()
-    val counts by produceState(emptyMap<Int, Int>(), tv, if (tv) cat.series else cat.movies) {
+    val counts by safeState(emptyMap<Int, Int>(), tv, if (tv) cat.series else cat.movies) {
         value = runCatching { repo.genreCounts(tv, cat) }.getOrDefault(emptyMap())
     }
-    val art by produceState(emptyMap<Int, String>(), tv, if (tv) cat.series else cat.movies) {
+    val art by safeState(emptyMap<Int, String>(), tv, if (tv) cat.series else cat.movies) {
         value = runCatching { repo.genreArt(tv, cat) }.getOrDefault(emptyMap())
     }
     val genres = if (tv) TV_GENRES else MOVIE_GENRES
@@ -113,24 +111,25 @@ private enum class GenreSort(val label: String) { POPULAR("Popular"), NEWEST("Ne
 fun GenreScreen(nav: Navigator, tv: Boolean, id: Int) {
     val repo = GlassApp.repo
     val cat by repo.visible.collectAsState()
-    val keys by produceState<List<String>?>(null, tv, id, if (tv) cat.series else cat.movies) {
-        value = runCatching { repo.genreTitles(tv, id, cat) }.getOrDefault(emptyList())
+    val keysState by safeState<List<String>?>(null, tv, id, if (tv) cat.series else cat.movies) {
+        value = runCatching { repo.genreTitles(tv, id, cat) }.getOrDefault(emptyList()).uniqueBy { it }
     }
+    val keys = keysState
     var sort by rememberSaveable { mutableStateOf(GenreSort.POPULAR) }
-    val sorted = remember(keys, sort, cat) {
+    // Sorted off the interface thread, with each year/name read once: a big genre has 20,000 titles.
+    val sorted by safeState(emptyList<String>(), keys, sort, if (tv) cat.series else cat.movies) {
         val list = keys.orEmpty()
-        fun yearOf(k: String) = (if (tv) cat.seriesByKey[k]?.year else cat.movieByKey[k]?.year)?.toIntOrNull() ?: 0
-        fun nameOf(k: String) = (if (tv) cat.seriesByKey[k]?.name else cat.movieByKey[k]?.name).orEmpty().lowercase()
-        when (sort) {
-            GenreSort.POPULAR -> list
-            GenreSort.NEWEST -> list.sortedByDescending { yearOf(it) }
-            GenreSort.AZ -> list.sortedBy { nameOf(it) }
+        value = if (sort == GenreSort.POPULAR) list else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            fun year(k: String) = (if (tv) cat.seriesByKey[k]?.year else cat.movieByKey[k]?.year)?.toIntOrNull() ?: 0
+            fun name(k: String) = (if (tv) cat.seriesByKey[k]?.name else cat.movieByKey[k]?.name).orEmpty().lowercase()
+            if (sort == GenreSort.NEWEST) list.map { it to year(it) }.sortedByDescending { it.second }.map { it.first }
+            else list.map { it to name(it) }.sortedBy { it.second }.map { it.first }
         }
     }
     val grid = rememberLazyGridState()
     val sortFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(sortFr) }
-    LaunchedEffect(sort) { grid.scrollToItem(0) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(sortFr) }
+    SafeEffect(sort) { grid.scrollToItem(0) }
 
     Column(Modifier.fillMaxSize().background(G.Bg).padding(top = G.SafeV)) {
         Row(Modifier.padding(horizontal = G.SafeH), verticalAlignment = Alignment.CenterVertically) {
@@ -139,7 +138,7 @@ fun GenreScreen(nav: Navigator, tv: Boolean, id: Int) {
                 T(
                     when {
                         keys == null -> "Finding ${if (tv) "series" else "films"}…"
-                        else -> "${keys!!.size} ${if (tv) "series" else "films"} in your library"
+                        else -> "${keys.size} ${if (tv) "series" else "films"} in your library"
                     },
                     size = 13.sp, color = G.TextDim,
                 )
@@ -152,7 +151,7 @@ fun GenreScreen(nav: Navigator, tv: Boolean, id: Int) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        if (keys != null && sorted.isEmpty()) {
+        if (keys != null && keys.isEmpty()) {
             T(
                 "Nothing here yet. Halo is still looking up genres for your library in the background (Settings → Diagnostics shows progress).",
                 size = 13.sp, color = G.TextDim, maxLines = 3, modifier = Modifier.padding(horizontal = G.SafeH).width(720.dp),

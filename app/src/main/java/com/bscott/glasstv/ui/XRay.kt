@@ -19,11 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -50,19 +48,20 @@ import kotlinx.coroutines.delay
 fun XRayPanel(req: PlayRequest, nav: Navigator, modifier: Modifier = Modifier) {
     val repo = GlassApp.repo
     val cat by repo.visible.collectAsState()
-    val cast by produceState<List<CastMember>?>(null, req.progressKey) {
-        value = runCatching { repo.castFor(req.kind, req.refKey, req.season, req.episode) }.getOrDefault(emptyList())
+    val castState by safeState<List<CastMember>?>(null, req.progressKey) {
+        value = runCatching { repo.castFor(req.kind, req.refKey, req.season, req.episode) }.getOrDefault(emptyList()).uniqueBy { it.id }
     }
+    val cast = castState
     var person by remember { mutableStateOf<CastMember?>(null) }
     // Look someone up only once you've settled on them (not while scrolling past).
-    val library by produceState<com.bscott.glasstv.data.Repository.PersonResults?>(null, person?.id) {
+    val library by safeState<com.bscott.glasstv.data.Repository.PersonResults?>(null, person?.id) {
         value = null
-        val p = person ?: return@produceState
+        val p = person ?: return@safeState
         if (!com.bscott.glasstv.PreviewMode.enabled) delay(350)
         value = runCatching { repo.personInLibrary(p.id, p.name, cat, req.refKey) }.getOrNull()
     }
     val firstFr = remember { FocusRequester() }
-    LaunchedEffect(cast?.isNotEmpty()) { if (cast?.isNotEmpty() == true) { withFrameNanos { }; requestFocusSafely(firstFr) } }
+    SafeEffect(!cast.isNullOrEmpty()) { if (!cast.isNullOrEmpty()) { withFrameNanos { }; requestFocusSafely(firstFr) } }
 
     Box(modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000), Color(0xF2000000)), startY = 120f))) {
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 30.dp)) {
@@ -72,7 +71,7 @@ fun XRayPanel(req: PlayRequest, nav: Navigator, modifier: Modifier = Modifier) {
             )
             when {
                 cast == null -> T("Finding the cast…", size = 13.sp, color = G.TextDim, modifier = Modifier.padding(start = 60.dp, top = 10.dp))
-                cast!!.isEmpty() -> T(
+                cast.isEmpty() -> T(
                     if (repo.tmdbKey().isNotBlank()) "TMDB doesn't list the cast for this one." else "Cast needs a TMDB key (Settings → TMDB artwork).",
                     size = 13.sp, color = G.TextDim, modifier = Modifier.padding(start = 60.dp, top = 10.dp),
                 )
@@ -80,7 +79,7 @@ fun XRayPanel(req: PlayRequest, nav: Navigator, modifier: Modifier = Modifier) {
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(horizontal = 60.dp, vertical = 14.dp),
                 ) {
-                    itemsIndexed(cast!!, key = { _, c -> c.id }) { i, c ->
+                    itemsIndexed(cast, key = { _, c -> c.id }) { i, c ->
                         CastCard(c, if (i == 0) firstFr else null, onFocus = { person = c })
                     }
                 }
@@ -95,6 +94,8 @@ fun XRayPanel(req: PlayRequest, nav: Navigator, modifier: Modifier = Modifier) {
                         } + lib.series.map { s ->
                             Triple(s.name, s.cover, { nav.replace(Route.SeriesInfo(s.key)) })
                         }
+                    // By library key: two films can share a name (and have no poster).
+                    val ids = lib.films.map { "f" + it.key } + lib.series.map { "s" + it.key }
                     Column {
                         T(
                             if (titles.isEmpty()) "Nothing else with ${p.name} in your library" else "Also with ${p.name}",
@@ -105,7 +106,7 @@ fun XRayPanel(req: PlayRequest, nav: Navigator, modifier: Modifier = Modifier) {
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             contentPadding = PaddingValues(horizontal = 60.dp, vertical = 10.dp),
                         ) {
-                            items(titles, key = { it.first + it.second }) { (name, img, open) ->
+                            itemsIndexed(titles, key = { i, _ -> ids.getOrNull(i) ?: i }) { _, (name, img, open) ->
                                 Column(Modifier.width(96.dp)) {
                                     FocusCard(onClick = open, style = FocusStyle.Lift, corner = 8.dp, tint = G.Chip, modifier = Modifier.fillMaxWidth().height(140.dp)) {
                                         AsyncImage(model = img, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

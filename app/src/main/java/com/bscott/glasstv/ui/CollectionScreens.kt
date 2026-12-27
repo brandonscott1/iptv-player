@@ -19,10 +19,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -62,7 +60,7 @@ fun CollectionsGrid(collections: List<FilmCollection>, state: LazyGridState, fir
         verticalArrangement = Arrangement.spacedBy(24.dp),
         modifier = Modifier.fillMaxSize().pageKeys(rows = 2),
     ) {
-        itemsIndexed(collections, key = { _, c -> c.id }) { i, c ->
+        itemsIndexed(collections.uniqueBy { it.id }, key = { _, c -> c.id }) { i, c ->
             CollectionCard(c, if (i == 0) firstFocus else null) { nav.go(Route.Collection(c.id)) }
         }
     }
@@ -96,7 +94,7 @@ fun CollectionScreen(nav: Navigator, id: Int) {
     val c = visible.firstOrNull { it.id == id }
     val progress by repo.store.progress.collectAsState()
     val fr = remember { FocusRequester() }
-    LaunchedEffect(c != null) { if (c != null) { withFrameNanos { }; requestFocusSafely(fr) } }
+    SafeEffect(c != null) { if (c != null) { withFrameNanos { }; requestFocusSafely(fr) } }
 
     Box(Modifier.fillMaxSize().background(G.Bg)) {
         if (c == null) {
@@ -124,7 +122,7 @@ fun CollectionScreen(nav: Navigator, id: Int) {
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(horizontal = G.SafeH, vertical = 12.dp),
             ) {
-                itemsIndexed(c.filmKeys, key = { _, k -> k }) { i, k ->
+                itemsIndexed(c.filmKeys.uniqueBy { it }, key = { _, k -> k }) { i, k ->
                     val m = cat.movieByKey[k] ?: return@itemsIndexed
                     val p = progress["m:$k"]
                     Column(Modifier.width(132.dp)) {

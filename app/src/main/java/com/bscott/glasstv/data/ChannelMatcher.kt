@@ -319,7 +319,7 @@ object ChannelMatcher {
         var next = if (useProviderNumbers) 0 else 1
         val used = HashSet<Int>()
         return list.map { b ->
-            val n = if (useProviderNumbers) b.number!! else {
+            val n = if (useProviderNumbers && b.number != null) b.number else {
                 var candidate = b.number?.takeIf { it > 0 && it !in used } ?: next
                 while (candidate in used) candidate++
                 candidate

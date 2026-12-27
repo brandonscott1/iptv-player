@@ -27,12 +27,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -72,10 +70,11 @@ fun TextInputDialog(
     onDone: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var text by remember { mutableStateOf(initial) }
+    val typed = com.bscott.glasstv.PreviewMode.typed
+    var text by remember { mutableStateOf(typed ?: initial) }
     val fr = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) {
+    SafeEffect(Unit) {
         withFrameNanos { }
         requestFocusSafely(fr)
         keyboard?.show()
@@ -87,7 +86,7 @@ fun TextInputDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             T(label, size = 16.sp, weight = FontWeight.SemiBold)
-            OutlinedTextField(
+            if (typed != null) T(typed, size = 16.sp) else OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
                 singleLine = true,
@@ -125,12 +124,12 @@ fun SettingsScreen(nav: Navigator) {
     val providers by repo.store.providers.collectAsState()
     val cat by repo.catalogue.collectAsState()
     val ctx = LocalContext.current
-    val updateScope = rememberCoroutineScope()
+    val updateScope = rememberSafeScope()
     var release by remember { mutableStateOf<Updater.Release?>(null) }
     var updateText by remember { mutableStateOf("Checking for updates…") }
     var updateBusy by remember { mutableStateOf(false) }
     var updateCheck by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(updateCheck) {
+    SafeEffect(updateCheck) {
         if (updateCheck > 0) updateText = "Checking for updates…"
         updateText = try {
             val r = Updater.latest()
@@ -172,7 +171,7 @@ fun SettingsScreen(nav: Navigator) {
     var wyzieEditing by remember { mutableStateOf(false) }
     var tmdbStatus by remember { mutableStateOf("Checking…") }
     var tmdbCheck by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(tmdbCheck) {
+    SafeEffect(tmdbCheck) {
         tmdbStatus = when {
             repo.tmdbKey().isBlank() -> "Not set up"
             else -> repo.verifyTmdb()?.let { "Problem: $it" }
@@ -222,7 +221,7 @@ fun SettingsScreen(nav: Navigator) {
     }
 
     val firstFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(firstFr) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(firstFr) }
 
     Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -405,7 +404,7 @@ private fun ProviderEditor(
     onMove: (Int) -> Unit,
 ) {
     val repo = GlassApp.repo
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     var p by remember { mutableStateOf(initial) }
     var field by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -415,7 +414,7 @@ private fun ProviderEditor(
     BackHandler { onClose() }
 
     val firstFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(firstFr) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(firstFr) }
 
     fun testAndSave() {
         val err = when {

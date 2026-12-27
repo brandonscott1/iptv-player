@@ -18,19 +18,11 @@ class GlassApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        if (CrashGuard.isRestartProcess()) return // only here to reopen Halo after a crash
         instance = this
         com.bscott.glasstv.data.Diag.init(this)
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            runCatching {
-                val where = e.stackTrace.filter { it.className.startsWith("com.bscott") }.take(4).ifEmpty { e.stackTrace.take(4).toList() }
-                    .joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }
-                val text = "Closed unexpectedly on ${com.bscott.glasstv.data.Smoothness.screen}: ${e.javaClass.simpleName}${e.message?.let { ": " + it.take(120) } ?: ""} · $where"
-                com.bscott.glasstv.data.Diag.recordProblem(text)
-                com.bscott.glasstv.data.Diag.log("Crash", text)
-            }
-            previous?.uncaughtException(t, e)
-        }
+        CrashGuard.install(this)
+        CrashGuard.checkLastExit(this)
         repository = Repository(this)
         com.bscott.glasstv.data.Diag.secrets = { repository.store.providers.value.flatMap { listOf(it.username.trim(), it.password.trim()) } }
         player = PlayerController(this)
@@ -56,6 +48,7 @@ class GlassApp : Application(), ImageLoaderFactory {
     /** Android says memory is running low: let go of decoded pictures first. */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (!::player.isInitialized) return
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             freeImageMemory()
             com.bscott.glasstv.data.Diag.log("Memory", "Android asked Halo to free memory (level $level) – cleared cached pictures")
@@ -66,7 +59,6 @@ class GlassApp : Application(), ImageLoaderFactory {
         /** Drops decoded posters/backdrops from memory (they reload from disk when needed). */
         fun freeImageMemory() {
             runCatching { coil.Coil.imageLoader(instance).memoryCache?.clear() }
-            runCatching { instance.repository.trimMemory() }
         }
 
         lateinit var instance: GlassApp

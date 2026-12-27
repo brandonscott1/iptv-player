@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -129,10 +128,10 @@ fun ProfilesScreen(nav: Navigator) {
     var pinForEdit by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) { GlassApp.playback.stop() }
+    SafeEffect(Unit) { GlassApp.playback.stop() }
 
     val activeFr = remember { FocusRequester() }
-    LaunchedEffect(profiles.size) { withFrameNanos { }; requestFocusSafely(activeFr) }
+    SafeEffect(profiles.size) { withFrameNanos { }; requestFocusSafely(activeFr) }
 
     fun enter(p: Profile) {
         store.selectProfile(p.id)
@@ -258,8 +257,8 @@ private fun ProfileTile(
 fun PinPad(title: String, error: String?, subtitle: String? = null, onPin: (String) -> Unit, onCancel: () -> Unit) {
     var digits by remember { mutableStateOf("") }
     val firstFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(firstFr) }
-    LaunchedEffect(error) { if (error != null) digits = "" }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(firstFr) }
+    SafeEffect(error) { if (error != null) digits = "" }
 
     fun press(d: String) {
         if (digits.length >= 4) return
@@ -366,7 +365,7 @@ fun ProfileEditScreen(nav: Navigator, id: String?) {
     var confirmDelete by remember { mutableStateOf(false) }
 
     val nameFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(nameFr) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(nameFr) }
 
     Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

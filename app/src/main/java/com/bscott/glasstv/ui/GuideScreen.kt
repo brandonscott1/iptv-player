@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -28,7 +27,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -83,12 +81,12 @@ fun GuideScreen(nav: Navigator) {
     var selectedKey by rememberSaveable { mutableStateOf(repo.store.lastChannelKey) }
     var selected by remember { mutableStateOf<Pair<Channel, Programme?>?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(notice) { if (notice != null) { delay(3_000); notice = null } }
+    SafeEffect(notice) { if (notice != null) { delay(3_000); notice = null } }
 
     val listState = rememberLazyListState()
     val initialFr = remember { FocusRequester() }
-    val initialKey = channels.firstOrNull { it.key == selectedKey }?.key ?: channels.firstOrNull()?.key
-    LaunchedEffect(channels.size) {
+    val initialKey = remember(channels, selectedKey) { channels.firstOrNull { it.key == selectedKey }?.key ?: channels.firstOrNull()?.key }
+    SafeEffect(channels.size) {
         val idx = channels.indexOfFirst { it.key == initialKey }
         if (idx >= 0) {
             listState.scrollToItem((idx - 3).coerceAtLeast(0))
@@ -110,7 +108,7 @@ fun GuideScreen(nav: Navigator) {
         windowStart = (windowStart + dir * HALF_HOUR).coerceIn(minStart, maxStart)
     }
 
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     val reminderList by repo.store.reminders.collectAsState()
     val reminderIds = remember(reminderList) { reminderList.mapTo(HashSet()) { it.id } }
     fun open(ch: Channel, p: Programme?) {
@@ -271,7 +269,7 @@ private fun GuideRow(
     canShiftBack: Boolean,
     onClick: (Programme?) -> Unit,
 ) {
-    LaunchedEffect(ch.key) { com.bscott.glasstv.GlassApp.repo.requestShortEpg(ch) }
+    SafeEffect(ch.key) { com.bscott.glasstv.GlassApp.repo.requestShortEpg(ch) }
     val visible = remember(programmes, windowStart) { programmes.filter { it.end > windowStart && it.start < windowEnd } }
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.width(channelCol).padding(start = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

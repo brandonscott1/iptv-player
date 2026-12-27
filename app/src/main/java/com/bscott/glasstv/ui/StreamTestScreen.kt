@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,12 +37,12 @@ fun StreamTestScreen(nav: Navigator) {
     var run by remember { mutableIntStateOf(0) }
     var reports by remember { mutableStateOf<List<StreamTest.Report>?>(null) }
     val fr = remember { FocusRequester() }
-    LaunchedEffect(run) {
+    SafeEffect(run) {
         reports = null
         GlassApp.playback.stop() // the test needs the account's connection free
         reports = StreamTest.run(GlassApp.repo)
     }
-    LaunchedEffect(Unit) { withFrameNanos { }; requestFocusSafely(fr) }
+    SafeEffect(Unit) { withFrameNanos { }; requestFocusSafely(fr) }
 
     Column(Modifier.fillMaxSize().background(G.Bg).padding(horizontal = G.SafeH, vertical = G.SafeV).verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {

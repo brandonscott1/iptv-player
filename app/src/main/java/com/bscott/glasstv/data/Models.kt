@@ -91,6 +91,21 @@ data class Episode(
     val source: StreamSource,
 ) : java.io.Serializable
 
+/**
+ * Episodes with a different key each. Some providers list an episode twice (or number several the
+ * same): exact repeats are dropped, different copies are kept under their own key. Two cards with
+ * one key in a row used to close the app when the series was opened.
+ */
+internal fun uniqueEpisodes(eps: List<Episode>): List<Episode> {
+    val links = HashSet<String>()
+    val seen = HashMap<String, Int>()
+    return eps.filter { links.add(it.source.url) }.map { e ->
+        val n = (seen[e.key] ?: 0) + 1
+        seen[e.key] = n
+        if (n == 1) e else e.copy(key = "${e.key}#$n")
+    }
+}
+
 data class SeriesItem(
     val key: String,
     val providerId: String,
