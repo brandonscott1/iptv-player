@@ -88,8 +88,6 @@ const val MY_LIST = "My List"
 const val COLLECTIONS = "Collections"
 const val GENRES = "Genres"
 
-}
-
 @Composable
 fun PosterGridScreen(
     title: String,
