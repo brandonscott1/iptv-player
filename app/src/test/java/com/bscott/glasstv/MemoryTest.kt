@@ -20,11 +20,13 @@ class MemoryTest {
         added = 0, streamId = "$i", sources = listOf(StreamSource("p", "P", "http://x/$i", "")), tmdbId = tmdb,
     )
 
+    /** In its own function so the test's own variables don't keep the library alive. */
+    private fun showLibrary(): WeakReference<VodItem> =
+        WeakReference(Catalogue(movies = List(2_000) { film(it) }).warm().movies[0])
+
     @Test fun replacedLibraryIsReleased() {
-        var cat: Catalogue? = Catalogue(movies = List(2_000) { film(it) }).warm()
-        val old = WeakReference(cat!!.movies[0])
+        val old = showLibrary()
         val next = Catalogue(movies = List(2_000) { film(it) }).warm()
-        cat = null
         IndexCache.keepOnly(next)
         repeat(20) { if (old.get() != null) { System.gc(); Thread.sleep(50) } }
         assertNull("the replaced library is still in memory", old.get())
