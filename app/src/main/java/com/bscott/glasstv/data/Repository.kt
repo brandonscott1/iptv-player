@@ -24,68 +24,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-data class Catalogue(
-    val loading: Boolean = false,
-    val status: String = "",
-    val errors: List<String> = emptyList(),
-    val channels: List<Channel> = emptyList(),
-    val channelGroups: List<String> = emptyList(),
-    val movies: List<VodItem> = emptyList(),
-    val movieCategories: List<String> = emptyList(),
-    val series: List<SeriesItem> = emptyList(),
-    val seriesCategories: List<String> = emptyList(),
-    val epgLoading: Boolean = false,
-    /** Xtream account details by provider id (status, connections, formats). */
-    val accounts: Map<String, AccountInfo> = emptyMap(),
-    /** Channel key → programmes sorted by start time. */
-    val epg: Map<String, List<Programme>> = emptyMap(),
-) {
-    val channelByKey: Map<String, Channel> by lazy { IndexCache.get(channels, "byKey") { channels.associateBy { it.key } } }
-    val movieByKey: Map<String, VodItem> by lazy { IndexCache.get(movies, "byKey") { movies.associateBy { it.key } } }
-    val seriesByKey: Map<String, SeriesItem> by lazy { IndexCache.get(series, "byKey") { series.associateBy { it.key } } }
-
-    // Lookups the screens need, built once in the background (see [warm]) so opening
-    // a category or typing a search never walks 100k+ items on the UI thread.
-    val channelsByGroup: Map<String?, List<Channel>> by lazy { IndexCache.get(channels, "byGroup") { channels.groupBy { it.group } } }
-    val moviesByCategory: Map<String?, List<VodItem>> by lazy {
-        IndexCache.get(movies, "byGroup") {
-            val map = LinkedHashMap<String?, MutableList<VodItem>>()
-            for (m in movies) {
-                if (m.sources.size <= 1) map.getOrPut(m.category) { ArrayList() }.add(m)
-                else m.sources.mapTo(LinkedHashSet()) { it.category ?: m.category }.forEach { map.getOrPut(it) { ArrayList() }.add(m) }
-            }
-            map
-        }
-    }
-    val seriesByCategory: Map<String?, List<SeriesItem>> by lazy {
-        IndexCache.get(series, "byGroup") {
-            val map = LinkedHashMap<String?, MutableList<SeriesItem>>()
-            for (s in series) {
-                if (s.versions.size <= 1) map.getOrPut(s.category) { ArrayList() }.add(s)
-                else s.versions.mapTo(LinkedHashSet()) { it.category }.forEach { map.getOrPut(it) { ArrayList() }.add(s) }
-            }
-            map
-        }
-    }
-
-    /** Builds every lookup now (call off the main thread). */
-    fun warm(): Catalogue {
-        channelByKey; movieByKey; seriesByKey
-        channelsByGroup; moviesByCategory; seriesByCategory
-        return this
-    }
-
-    fun programmes(channel: Channel): List<Programme> = epg[channel.key].orEmpty()
-
-    fun nowNext(channel: Channel, now: Long = System.currentTimeMillis()): Pair<Programme?, Programme?> {
-        val list = programmes(channel)
-        val i = list.indexOfFirst { it.end > now }
-        if (i < 0) return null to null
-        val cur = list[i].takeIf { it.start <= now }
-        val next = if (cur != null) list.getOrNull(i + 1) else list[i]
-        return cur to next
-    }
-}
 
 /** Loads every provider, merges them, and keeps the EPG. Single app-wide instance. */
 class Repository(private val context: Context) {
@@ -106,13 +44,21 @@ class Repository(private val context: Context) {
     private val _kids = MutableStateFlow<KidsSet?>(null)
     val kids: StateFlow<KidsSet?> = _kids
 
+    /** Title lookups over a library are costly to build: keep the current ones and share them.
+     *  (Declared before [visible], which starts using it straight away.) */
+    @Volatile private var matchers: List<Pair<Pair<List<VodItem>, List<SeriesItem>>, LibraryMatcher>> = emptyList()
+
     /**
      * What the active profile sees: the catalogue minus its hidden channels and categories,
      * and on a kids profile only kid-safe titles and children's channels.
      */
     val visible: StateFlow<Catalogue> = combine(_catalogue, store.hidden, store.active, _kids) { c, h, p, k ->
         val shown = applyHidden(c, h)
-        (if (p.kids) applyKids(shown, k) else shown).warm()
+        val result = (if (p.kids) applyKids(shown, k) else shown).warm()
+        // Old libraries go as soon as they're replaced (everything here can be rebuilt).
+        IndexCache.keepOnly(c, shown, result)
+        matchers = matchers.filter { m -> listOf(c, shown, result).any { it.movies === m.first.first && it.series === m.first.second } }
+        result
     }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, Catalogue())
@@ -163,8 +109,8 @@ class Repository(private val context: Context) {
             series = series,
             seriesCategories = c.seriesCategories.filter { !h.group(Hidden.SERIES, it) && !langHidden(it) },
         )
-        memoIn = c to h
-        memoOut = result
+        memoIn = c.withoutGuide() to h
+        memoOut = result.withoutGuide()
         return result
     }
 
@@ -188,7 +134,7 @@ class Repository(private val context: Context) {
             series = series,
             seriesCategories = series.mapNotNullTo(LinkedHashSet()) { it.category }.toList(),
         )
-        kidsMemo = Triple(c, k, out)
+        kidsMemo = Triple(c.withoutGuide(), k, out.withoutGuide())
         return out
     }
 
@@ -252,7 +198,7 @@ class Repository(private val context: Context) {
                 // Runs for every library now (genres, collections, ratings), kids profile or not.
                 if (lists.first.isEmpty() && lists.second.isEmpty()) { _kidsCheck.value = null; return@collectLatest }
                 kotlinx.coroutines.delay(1_500)
-                runCatching { buildKids(_catalogue.value) }
+                runCatching { buildKids(_catalogue.value.withoutGuide()) }
                     .onFailure { if (it !is kotlinx.coroutines.CancellationException) Diag.log("Kids", "Kids check stopped: ${it.message}") }
             }
     }
@@ -291,15 +237,14 @@ class Repository(private val context: Context) {
 
     private suspend fun buildKids(cat: Catalogue) = withContext(Background.dispatcher) {
         fun inKidsCategory(cats: List<String?>) = cats.any { it != null && KIDS_CATEGORY.containsMatchIn(it) }
-        val filmKidsCat = HashMap<String, Boolean>()
-        cat.movies.forEach { m -> filmKidsCat[m.key] = inKidsCategory(listOf(m.category) + m.sources.map { it.category }) }
-        val seriesKidsCat = HashMap<String, Boolean>()
-        cat.series.forEach { sItem -> seriesKidsCat[sItem.key] = inKidsCategory(listOf(sItem.category) + sItem.versions.map { it.category }) }
+        // Only the keys that are in a children's category (a small share of the library).
+        val filmKidsCat = cat.movies.filter { m -> inKidsCategory(listOf(m.category) + m.sources.map { it.category }) }.mapTo(HashSet()) { it.key }
+        val seriesKidsCat = cat.series.filter { sItem -> inKidsCategory(listOf(sItem.category) + sItem.versions.map { it.category }) }.mapTo(HashSet()) { it.key }
 
         val client = tmdbClient()
         if (client == null) {
             // No TMDB: children's categories only.
-            _kids.value = KidsSet(cat.movies.filter { filmKidsCat[it.key] == true }.map { it.key }, cat.series.filter { seriesKidsCat[it.key] == true }.map { it.key })
+            _kids.value = KidsSet(cat.movies.filter { (it.key in filmKidsCat) }.map { it.key }, cat.series.filter { (it.key in seriesKidsCat) }.map { it.key })
             return@withContext
         }
         loadVerdicts()
@@ -337,8 +282,8 @@ class Repository(private val context: Context) {
         }
         // Newest films first (most franchises and collections are recent), children's categories first of all.
         val films = cat.movies.filter { needsCheck(it.key) }
-            .sortedWith(compareByDescending<VodItem> { filmKidsCat[it.key] == true }.thenByDescending { it.year?.toIntOrNull() ?: 0 })
-        val series = cat.series.filter { needsCheck(it.key) }.sortedByDescending { seriesKidsCat[it.key] == true }
+            .sortedWith(compareByDescending<VodItem> { (it.key in filmKidsCat) }.thenByDescending { it.year?.toIntOrNull() ?: 0 })
+        val series = cat.series.filter { needsCheck(it.key) }.sortedByDescending { (it.key in seriesKidsCat) }
         val total = cat.movies.size + cat.series.size
         var done = total - films.size - series.size
         fun safeCount() = cat.movies.count { verdictOf(it.key) == 'y' } + cat.series.count { verdictOf(it.key) == 'y' }
@@ -363,9 +308,10 @@ class Repository(private val context: Context) {
             verdicts[key] = "$v|$day|${"%.1f".format(java.util.Locale.US, f.popularity)}|${f.collection?.id ?: -1}|${f.rating.orEmpty()}|${f.genres.joinToString(",")}"
         }
         try {
-            val work: List<suspend () -> Unit> =
-                films.map { m -> suspend { check(m.key, false, m.name, m.year, m.tmdbId, filmKidsCat[m.key] == true) } } +
-                    series.map { sItem -> suspend { check(sItem.key, true, sItem.name, sItem.year, sItem.tmdbId, seriesKidsCat[sItem.key] == true) } }
+            // Made as they're needed: a queue of 96,000 jobs would sit in memory for hours.
+            val work: Sequence<suspend () -> Unit> =
+                films.asSequence().map<VodItem, suspend () -> Unit> { m -> suspend { check(m.key, false, m.name, m.year, m.tmdbId, (m.key in filmKidsCat)) } } +
+                    series.asSequence().map<SeriesItem, suspend () -> Unit> { sItem -> suspend { check(sItem.key, true, sItem.name, sItem.year, sItem.tmdbId, (sItem.key in seriesKidsCat)) } }
             for (chunk in work.chunked(2)) {
                 Background.awaitQuiet()
                 kotlinx.coroutines.coroutineScope {
@@ -530,7 +476,7 @@ class Repository(private val context: Context) {
         _catalogue.map { it.movies }.distinctUntilChanged { a, b -> a === b }.collectLatest { movies ->
             if (movies.isEmpty()) return@collectLatest
             kotlinx.coroutines.delay(6_000) // let the library and its artwork settle first
-            runCatching { buildCollections(_catalogue.value) }.onFailure { Diag.log("Collections", it.message ?: "failed") }
+            runCatching { buildCollections(_catalogue.value.withoutGuide()) }.onFailure { Diag.log("Collections", it.message ?: "failed") }
         }
     }
 
@@ -662,62 +608,42 @@ class Repository(private val context: Context) {
             if (freed > 1_000_000) Diag.log("Storage", "Cleared ${freed / 1_000_000} MB of old cached data")
         }
         loadJob?.cancel()
-        loadJob = scope.launch { guarded {
-            // Show the library as soon as it's read, before the (slow) guide part of the saved copy.
-            val tidyPrefs0 = context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE)
-            val snap = readSnapshot { early ->
-                if (early.providersSig == providersSig() && early.channels.isNotEmpty() &&
-                    tidyPrefs0.getString("snapshotTidy", null) == "${early.savedAt}:$TITLES_VERSION"
-                ) {
-                    _catalogue.value = Catalogue(
-                        channels = withCleanLogos(early.channels), channelGroups = early.channelGroups,
-                        movies = early.movies, movieCategories = early.movieCategories,
-                        series = early.series, seriesCategories = early.seriesCategories,
-                        epgLoading = true,
-                    )
-                    _libraryLoaded.value = true
-                    logStartup(_catalogue.value)
-                }
+        loadJob = scope.launch { guarded { if (showSavedLibrary()) load(force = false) } }
+    }
+
+    /**
+     * Shows the saved library. Returns whether a refresh is due. A function of its own so the saved
+     * copy is let go before the refresh starts (which can wait hours for playback to finish).
+     */
+    private fun showSavedLibrary(): Boolean {
+        // Show the library as soon as it's read, before the (slow) guide part of the saved copy.
+        val tidyPrefs0 = context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE)
+        var shownEarly = false
+        val snap = readSnapshot { early ->
+            if (early.providersSig == providersSig() && early.channels.isNotEmpty() &&
+                tidyPrefs0.getString("snapshotTidy", null) == "${early.savedAt}:$TITLES_VERSION"
+            ) {
+                _catalogue.value = Catalogue(
+                    channels = withCleanLogos(early.channels), channelGroups = early.channelGroups,
+                    movies = early.movies, movieCategories = early.movieCategories,
+                    series = early.series, seriesCategories = early.seriesCategories,
+                    epgLoading = true,
+                )
+                shownEarly = true
+                _libraryLoaded.value = true
+                logStartup(_catalogue.value)
             }
-            if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
-                // Names/versions in the saved library are tidied once per saved copy (and again only
-                // when the tidying rules change), not on every start: thousands of regex passes.
-                val tidyKey = "${snap.savedAt}:$TITLES_VERSION"
-                val tidyPrefs = context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE)
-                if (tidyPrefs.getString("snapshotTidy", null) == tidyKey) {
-                    val c = Catalogue(
-                        channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
-                        movies = snap.movies, movieCategories = snap.movieCategories,
-                        series = snap.series, seriesCategories = snap.seriesCategories,
-                        epg = snap.epg, accounts = snap.accounts,
-                    )
-                    _catalogue.value = c
-                    _libraryLoaded.value = true
-                    logStartup(c)
-                    enrichInBackground(c)
-                    startTmdbRows()
-                    if (System.currentTimeMillis() - snap.savedAt > SNAPSHOT_REFRESH_MS) load(force = false)
-                    return@guarded
-                }
+        }
+        if (snap != null && snap.providersSig == providersSig() && snap.channels.isNotEmpty()) {
+            // Names/versions in the saved library are tidied once per saved copy (and again only
+            // when the tidying rules change), not on every start: thousands of regex passes.
+            val tidyKey = "${snap.savedAt}:$TITLES_VERSION"
+            val tidyPrefs = context.getSharedPreferences("halo-cache", Context.MODE_PRIVATE)
+            if (tidyPrefs.getString("snapshotTidy", null) == tidyKey) {
                 val c = Catalogue(
-                    channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
-                    // Saved names from older versions are tidied here too (no wait for a refresh).
-                    movies = snap.movies.map { m ->
-                        val n = ChannelMatcher.displayTitle(m.name)
-                        val sorted = if (m.sources.size > 1) m.sources.sortedWith(versionOrder) else m.sources
-                        if (n != m.name || sorted != m.sources) m.copy(name = n, sources = sorted) else m
-                    },
-                    movieCategories = snap.movieCategories,
-                    series = snap.series.map { s ->
-                        val n = ChannelMatcher.displayTitle(s.name)
-                        val v = if (s.versions.size > 1) s.versions.sortedWith(compareBy({ langRank(it.category) }, { -qualityRank(listOfNotNull(it.label, it.category).joinToString(" ")) })) else s.versions
-                        when {
-                            v !== s.versions && v != s.versions -> s.copy(name = n, versions = v, providerId = v.first().providerId, seriesId = v.first().seriesId, category = v.first().category)
-                            n != s.name -> s.copy(name = n)
-                            else -> s
-                        }
-                    },
-                    seriesCategories = snap.seriesCategories,
+                    channels = if (shownEarly) _catalogue.value.channels else withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
+                    movies = snap.movies, movieCategories = snap.movieCategories,
+                    series = snap.series, seriesCategories = snap.seriesCategories,
                     epg = snap.epg, accounts = snap.accounts,
                 )
                 _catalogue.value = c
@@ -725,15 +651,40 @@ class Repository(private val context: Context) {
                 logStartup(c)
                 enrichInBackground(c)
                 startTmdbRows()
-                // Keep the tidied copy (same saved time, so refresh timing is unchanged).
-                saveSnapshot(c, snap.savedAt)
-                val age = System.currentTimeMillis() - snap.savedAt
-                if (age > SNAPSHOT_REFRESH_MS) load(force = false)
-            } else {
-                startTmdbRows()
-                load(force = false)
+                return System.currentTimeMillis() - snap.savedAt > SNAPSHOT_REFRESH_MS
             }
-        } }
+            val c = Catalogue(
+                channels = withCleanLogos(snap.channels), channelGroups = snap.channelGroups,
+                // Saved names from older versions are tidied here too (no wait for a refresh).
+                movies = snap.movies.map { m ->
+                    val n = ChannelMatcher.displayTitle(m.name)
+                    val sorted = if (m.sources.size > 1) m.sources.sortedWith(versionOrder) else m.sources
+                    if (n != m.name || sorted != m.sources) m.copy(name = n, sources = sorted) else m
+                },
+                movieCategories = snap.movieCategories,
+                series = snap.series.map { s ->
+                    val n = ChannelMatcher.displayTitle(s.name)
+                    val v = if (s.versions.size > 1) s.versions.sortedWith(compareBy({ langRank(it.category) }, { -qualityRank(listOfNotNull(it.label, it.category).joinToString(" ")) })) else s.versions
+                    when {
+                        v !== s.versions && v != s.versions -> s.copy(name = n, versions = v, providerId = v.first().providerId, seriesId = v.first().seriesId, category = v.first().category)
+                        n != s.name -> s.copy(name = n)
+                        else -> s
+                    }
+                },
+                seriesCategories = snap.seriesCategories,
+                epg = snap.epg, accounts = snap.accounts,
+            )
+            _catalogue.value = c
+            _libraryLoaded.value = true
+            logStartup(c)
+            enrichInBackground(c)
+            startTmdbRows()
+            // Keep the tidied copy (same saved time, so refresh timing is unchanged).
+            saveSnapshot(c, snap.savedAt)
+            return System.currentTimeMillis() - snap.savedAt > SNAPSHOT_REFRESH_MS
+        }
+        startTmdbRows()
+        return true
     }
 
     private var startupLogged = false
@@ -833,8 +784,37 @@ class Repository(private val context: Context) {
             return
         }
         val hadLibrary = _catalogue.value.channels.isNotEmpty()
-        // An update of a library you already have never runs alongside playback (memory).
-        if (hadLibrary) Background.awaitNoPlayback()
+        updateBetweenPlayback(hadLibrary, force) { f -> loadLibrary(providers, f, hadLibrary) }
+        _libraryLoaded.value = true
+        enrichInBackground(_catalogue.value)
+        updateBetweenPlayback(hadLibrary, force) { f -> loadEpg(providers, _catalogue.value.channels, f) }
+        val rt = Runtime.getRuntime()
+        Diag.log("Memory", "Library updated: ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} of ${rt.maxMemory() / 1_048_576} MB in use")
+    }
+
+    /**
+     * Runs part of a library update. If you already have a library it never runs alongside playback:
+     * starting a video stops the update and drops everything it had in memory (a second copy of the
+     * library), and it starts again, from the downloaded files, once playback ends.
+     */
+    private suspend fun updateBetweenPlayback(hadLibrary: Boolean, force: Boolean, part: suspend (Boolean) -> Unit) {
+        if (!hadLibrary) { part(force); return }
+        var f = force
+        while (true) {
+            Background.awaitNoPlayback()
+            if (Background.unlessPlaybackStarts { part(f) }) return
+            f = false
+            _catalogue.update { it.copy(loading = false, status = "") }
+        }
+    }
+
+    private suspend fun loadLibrary(providers: List<ProviderConfig>, force: Boolean, hadLibrary: Boolean) {
+        val job = kotlinx.coroutines.currentCoroutineContext()[Job]
+        /** Stops long parsing loops as soon as the update is cancelled. */
+        fun stopIfCancelled() { if (job?.isActive == false) throw kotlinx.coroutines.CancellationException("Update stopped") }
+        val old = _catalogue.value.withoutGuide()
+        val oldFilms = old.movieByKey
+        val oldSeries = old.seriesByKey
         _catalogue.update { it.copy(loading = !hadLibrary, status = if (hadLibrary) "Updating…" else "Loading channels…", errors = emptyList()) }
 
         val errors = ArrayList<String>()
@@ -857,15 +837,17 @@ class Repository(private val context: Context) {
                             if (!info.active) errors.add("${cfg.name}: account is ${info.status}")
                         }
                         liveByProvider.add(cfg to x.liveChannels(force))
-                        runCatching { allMovies.addAll(x.movies(force)) }
+                        runCatching { allMovies.addAll(x.movies(force) { n -> stopIfCancelled(); oldFilms[n.key]?.takeIf { it == n } ?: n }) }
                             .onFailure {
+                                if (it is kotlinx.coroutines.CancellationException) throw it
                                 filmsFailed = true
                                 val why = "${it.javaClass.simpleName}${it.message?.let { m -> ": $m" }.orEmpty()}"
                                 errors.add("${cfg.name}: films unavailable ($why)")
                                 Diag.log("Library", Diag.redact("${cfg.name}: films unavailable ($why)"))
                             }
-                        runCatching { allSeries.addAll(x.series(force)) }
+                        runCatching { allSeries.addAll(x.series(force) { n -> stopIfCancelled(); oldSeries[n.key]?.takeIf { it == n } ?: n }) }
                             .onFailure {
+                                if (it is kotlinx.coroutines.CancellationException) throw it
                                 seriesFailed = true
                                 val why = "${it.javaClass.simpleName}${it.message?.let { m -> ": $m" }.orEmpty()}"
                                 errors.add("${cfg.name}: series unavailable ($why)")
@@ -881,6 +863,8 @@ class Repository(private val context: Context) {
                         result.epgUrl?.let { m3uEpgUrls[cfg.id] = it }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Provider ${cfg.name} failed", e)
                 errors.add("${cfg.name}: ${e.message ?: "could not load"}")
@@ -888,11 +872,9 @@ class Repository(private val context: Context) {
             }
         }
 
-        val channels = withCleanLogos(ChannelMatcher.merge(liveByProvider))
+        stopIfCancelled()
+        val channels = reuseItems(old.channels, old.channelByKey, withCleanLogos(ChannelMatcher.merge(liveByProvider))) { it.key }
         val groups = channels.mapNotNull { it.group }.distinct()
-        // Merging is the memory-heavy part: if something started playing meanwhile, wait.
-        if (hadLibrary) Background.awaitNoPlayback()
-        val old = _catalogue.value
         // A refresh that couldn't fetch films/series keeps the ones you already had, instead of
         // replacing your library with nothing (and saving that).
         // (An empty answer counts too: providers sometimes return [] when the films server is down.)
@@ -900,8 +882,8 @@ class Repository(private val context: Context) {
         val keepSeries = (seriesFailed || allSeries.isEmpty()) && old.series.isNotEmpty()
         if (keepFilms) Diag.log("Library", "Films didn't come through this time – kept the ${old.movies.size} you had")
         if (keepSeries) Diag.log("Library", "Series didn't come through this time – kept the ${old.series.size} you had")
-        val movies = if (keepFilms) old.movies else mergeMovies(allMovies)
-        val series = if (keepSeries) old.series else mergeSeries(allSeries)
+        val movies = if (keepFilms) old.movies else reuseItems(old.movies, oldFilms, mergeMovies(allMovies)) { it.key }
+        val series = if (keepSeries) old.series else reuseItems(old.series, oldSeries, mergeSeries(allSeries)) { it.key }
 
         _catalogue.value = Catalogue(
             loading = false,
@@ -915,12 +897,8 @@ class Repository(private val context: Context) {
             seriesCategories = series.mapNotNull { it.category }.distinct(),
             epgLoading = true,
             accounts = accounts,
-            epg = if (old.channels.isNotEmpty()) old.epg else emptyMap(),
+            epg = _catalogue.value.epg,
         )
-        _libraryLoaded.value = true
-        enrichInBackground(_catalogue.value)
-        if (hadLibrary) Background.awaitNoPlayback()
-        loadEpg(providers, channels, force)
     }
 
     /** Same film on several providers → one item, sources in provider priority order. */
@@ -993,6 +971,7 @@ class Repository(private val context: Context) {
     private val versionOrder = compareBy<StreamSource>({ langRank(it.category) }, { -qualityRank(listOfNotNull(it.label, it.category).joinToString(" ")) })
 
     private suspend fun loadEpg(providers: List<ProviderConfig>, channels: List<Channel>, force: Boolean) {
+        val job = kotlinx.coroutines.currentCoroutineContext()[Job]
         val now = System.currentTimeMillis()
         val parser = XmltvParser(
             from = now - 6 * XtreamClient.HOUR,
@@ -1025,11 +1004,15 @@ class Repository(private val context: Context) {
                     val xpp = Xml.newPullParser()
                     xpp.setInput(input, null)
                     val local = HashMap<String, MutableList<Programme>>()
-                    parser.parse(xpp, local, names, icons)
+                    parser.parse(xpp, local, names, icons) {
+                        if (job?.isActive == false) throw kotlinx.coroutines.CancellationException("Update stopped")
+                    }
                     // Earlier (higher-priority) providers win for the same EPG id.
                     local.forEach { (id, list) -> programmes.putIfAbsent(id, list) }
                     if (local.isEmpty()) epgNotes.add("${cfg.name} guide: no listings matched your channels (${f.length() / 1024} KB file)")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "EPG ${cfg.name} failed", e)
                 epgNotes.add("${cfg.name} guide failed: ${e.message ?: e.javaClass.simpleName}")
@@ -1413,17 +1396,10 @@ class Repository(private val context: Context) {
     private val _tmdbLists = MutableStateFlow(TmdbLists())
     private val _tmdbRowsBusy = MutableStateFlow(false)
     val tmdbRowsBusy: StateFlow<Boolean> = _tmdbRowsBusy
-    @Volatile private var matcherFor: Pair<List<VodItem>, List<SeriesItem>>? = null
-    @Volatile private var matcher: LibraryMatcher? = null
-
-    /** Title lookups over a library are costly to build: keep the last few and share them. */
-    @Volatile private var matchers: List<Pair<Pair<List<VodItem>, List<SeriesItem>>, LibraryMatcher>> = emptyList()
 
     /** Frees what can be rebuilt on demand (title-matching indexes over the whole library). */
     fun trimMemory() {
         matchers = emptyList()
-        matcher = null
-        matcherFor = null
     }
 
     private fun matcherOf(cat: Catalogue): LibraryMatcher {
@@ -1436,12 +1412,13 @@ class Repository(private val context: Context) {
     }
 
     /** Rows matched against what this profile can see (hidden categories/languages respected). */
-    val tmdbRows: StateFlow<TmdbRows> = combine(_tmdbLists, visible) { lists, cat ->
+    val tmdbRows: StateFlow<TmdbRows> = combine(
+        _tmdbLists,
+        // Only when the films or series change: not for every guide or status update.
+        visible.map { it.withoutGuide() }.distinctUntilChanged { a, b -> a.movies === b.movies && a.series === b.series },
+    ) { lists, cat ->
         if (lists.defs.isEmpty() || (cat.movies.isEmpty() && cat.series.isEmpty())) return@combine TmdbRows(updatedAt = lists.updatedAt)
-        val cached = matcher
-        val m = if (cached != null && matcherFor?.first === cat.movies && matcherFor?.second === cat.series) cached
-        else matcherOf(cat).also { matcher = it; matcherFor = cat.movies to cat.series }
-        buildTmdbRows(lists, m)
+        buildTmdbRows(lists, matcherOf(cat))
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, TmdbRows())
 
     private var rowsJob: Job? = null
@@ -1696,27 +1673,6 @@ class Repository(private val context: Context) {
     }
 }
 
-/**
- * Lookups built from the library's lists (by key, by category, lower-cased names for search),
- * shared by every Catalogue copy that holds the same list. Copies are made for small changes
- * (status text, a channel's guide), and rebuilding 200k-item indexes for each was wasteful.
- */
-internal object IndexCache {
-    private class Entry(val source: Any, val tag: String, val value: Any)
-    private val entries = ArrayDeque<Entry>()
-
-    @Suppress("UNCHECKED_CAST")
-    fun <T : Any> get(source: Any, tag: String, build: () -> T): T {
-        synchronized(this) { entries.firstOrNull { it.source === source && it.tag == tag }?.let { return it.value as T } }
-        val value = build() // outside the lock: big builds never block another thread's lookup
-        synchronized(this) {
-            entries.firstOrNull { it.source === source && it.tag == tag }?.let { return it.value as T }
-            entries.addFirst(Entry(source, tag, value))
-            while (entries.size > 24) entries.removeLast()
-        }
-        return value
-    }
-}
 
 private val SPORT_NAMES = Regex("(?i)sport|dazn|espn|bein|eurosport|laliga|premier ?league|\\bnfl\\b|\\bnba\\b|\\bnhl\\b|\\bmlb\\b|\\bufc\\b|mutv|lfc ?tv|racing ?tv|sky ?sports|tnt ?sports|\\bpdc\\b|golf|cricket|f1|formula")
 private val LIVE_EVENT = Regex("(?i)\\blive\\b|\\bv\\.?\\s|\\svs\\.?\\s")

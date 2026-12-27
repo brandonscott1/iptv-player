@@ -109,28 +109,57 @@ object TmdbRowDefs {
  * otherwise by cleaned title (TMDB title or original title), checking the year.
  */
 class LibraryMatcher(cat: Catalogue) {
-    private val moviesById: Map<Int, VodItem> = HashMap<Int, VodItem>().apply { cat.movies.forEach { m -> m.tmdbId?.let { putIfAbsent(it, m) } } }
-    private val seriesById: Map<Int, SeriesItem> = HashMap<Int, SeriesItem>().apply { cat.series.forEach { s -> s.tmdbId?.let { putIfAbsent(it, s) } } }
-    private val moviesByTitle: Map<String, List<VodItem>> = cat.movies.groupBy { key(it.name) }
-    private val seriesByTitle: Map<String, List<SeriesItem>> = cat.series.groupBy { key(it.name) }
+    private val movies = cat.movies
+    private val series = cat.series
+    private val movieIds = Index(movies.size) { movies[it].tmdbId }
+    private val seriesIds = Index(series.size) { series[it].tmdbId }
+    private val movieTitles = Index(movies.size) { key(movies[it].name).hashCode() }
+    private val seriesTitles = Index(series.size) { key(series[it].name).hashCode() }
+
+    /**
+     * Item positions sorted by a number (TMDB id, or hash of the title): 8 bytes a title, where maps
+     * of titles took ~20 MB on a big library. Equal numbers keep library order.
+     */
+    private class Index(size: Int, number: (Int) -> Int?) {
+        private val rows: LongArray
+        init {
+            val all = LongArray(size)
+            var n = 0
+            for (i in 0 until size) number(i)?.let { all[n++] = (it.toLong() shl 32) or i.toLong() }
+            rows = all.copyOf(n).also { it.sort() }
+        }
+        fun find(number: Int): List<Int> {
+            var lo = 0; var hi = rows.size
+            val from = number.toLong() shl 32
+            while (lo < hi) { val mid = (lo + hi) ushr 1; if (rows[mid] < from) lo = mid + 1 else hi = mid }
+            val out = ArrayList<Int>(2)
+            while (lo < rows.size && (rows[lo] shr 32).toInt() == number) out.add(rows[lo++].toInt())
+            return out
+        }
+    }
+
+    private fun moviesTitled(k: String) = movieTitles.find(k.hashCode()).map { movies[it] }.filter { key(it.name) == k }
+    private fun seriesTitled(k: String) = seriesTitles.find(k.hashCode()).map { series[it] }.filter { key(it.name) == k }
+    private fun movieById(id: Int) = movieIds.find(id).firstOrNull()?.let { movies[it] }
+    private fun seriesById(id: Int) = seriesIds.find(id).firstOrNull()?.let { series[it] }
 
     fun movie(t: TmdbListItem): VodItem? =
-        moviesById[t.id] ?: choose(candidates(moviesByTitle, t), t.year) { it.year }
+        movieById(t.id) ?: choose(candidates(::moviesTitled, t), t.year) { it.year }
 
     /** For collections: same TMDB id, or same title AND release year within one (never title alone). */
     fun movieStrict(t: TmdbListItem): VodItem? {
-        moviesById[t.id]?.let { return it }
+        movieById(t.id)?.let { return it }
         val y = t.year?.toIntOrNull() ?: return null
-        return candidates(moviesByTitle, t).firstOrNull { m -> m.year?.toIntOrNull()?.let { kotlin.math.abs(it - y) <= 1 } == true }
+        return candidates(::moviesTitled, t).firstOrNull { m -> m.year?.toIntOrNull()?.let { kotlin.math.abs(it - y) <= 1 } == true }
     }
 
     fun series(t: TmdbListItem): SeriesItem? =
-        seriesById[t.id] ?: choose(candidates(seriesByTitle, t), t.year) { it.year }
+        seriesById(t.id) ?: choose(candidates(::seriesTitled, t), t.year) { it.year }
 
-    private fun <T> candidates(map: Map<String, List<T>>, t: TmdbListItem): List<T> {
-        val a = map[key(t.title)].orEmpty()
+    private fun <T> candidates(titled: (String) -> List<T>, t: TmdbListItem): List<T> {
+        val k = key(t.title)
         val k2 = key(t.original)
-        return if (k2 == key(t.title)) a else a + map[k2].orEmpty()
+        return if (k2 == k) titled(k) else titled(k) + titled(k2)
     }
 
     private fun <T> choose(list: List<T>, year: String?, yearOf: (T) -> String?): T? {

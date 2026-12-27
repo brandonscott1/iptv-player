@@ -6,7 +6,10 @@ import com.bscott.glasstv.GlassApp
 import com.bscott.glasstv.player.PlayerController
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
 /**
@@ -59,6 +62,24 @@ object Background {
         while (playbackActive()) {
             if (!logged) { Diag.log("Library", "Update waiting until playback stops"); logged = true }
             delay(5_000)
+        }
+    }
+
+    /** Runs [work], but cancels it the moment playback starts. True if it finished. */
+    suspend fun unlessPlaybackStarts(work: suspend () -> Unit): Boolean = kotlinx.coroutines.coroutineScope {
+        val job = async { work() }
+        val watch = launch {
+            while (!playbackActive()) delay(500)
+            job.cancel()
+        }
+        try {
+            job.await()
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            ensureActive() // cancelled from outside (a newer refresh): pass that on
+            false
+        } finally {
+            watch.cancel()
         }
     }
 

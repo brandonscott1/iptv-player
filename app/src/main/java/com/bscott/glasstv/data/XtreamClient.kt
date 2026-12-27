@@ -122,7 +122,12 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
         return out
     }
 
-    fun movies(force: Boolean): List<VodItem> {
+    /** One copy of each short repeated text (years, ratings, "HD · Netflix"…) instead of one per title. */
+    private val texts = HashMap<String, String>()
+    private fun shared(s: String): String = texts.getOrPut(s) { s }
+
+    /** [reuse] may swap an item for an identical one already in memory (called as each is read). */
+    fun movies(force: Boolean, reuse: (VodItem) -> VodItem = { it }): List<VodItem> {
         val cats = categories("get_vod_categories", force)
         val out = ArrayList<VodItem>()
         val f = cache.fetch(api("get_vod_streams"), ua, CACHE_MS, force)
@@ -132,32 +137,32 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                 val rawName = m["name"]?.trim().orEmpty()
                 val year = m["year"]?.takeIf { it.length == 4 }
                     ?: Regex("""\((\d{4})\)""").find(rawName)?.groupValues?.get(1)
-                out.add(
+                out.add(reuse(
                     VodItem(
                         key = ChannelMatcher.vodKey(ChannelMatcher.cleanVodTitle(rawName), year),
                         providerId = cfg.id,
                         name = ChannelMatcher.displayTitle(rawName).ifEmpty { "Film $id" },
                         poster = m["stream_icon"]?.takeIf { it.startsWith("http") },
                         category = m["category_id"]?.let { cats[it] },
-                        rating = m["rating"]?.takeIf { it.isNotBlank() && it != "0" },
-                        year = year,
+                        rating = m["rating"]?.takeIf { it.isNotBlank() && it != "0" }?.let(::shared),
+                        year = year?.let(::shared),
                         added = m["added"]?.toLongOrNull() ?: 0L,
                         streamId = id,
                         sources = listOf(
                             source(movieUrl(id, m["container_extension"])).copy(
-                                label = versionLabel(rawName, m["category_id"]?.let { cats[it] }),
+                                label = shared(versionLabel(rawName, m["category_id"]?.let { cats[it] })),
                                 category = m["category_id"]?.let { cats[it] },
                             )
                         ),
                         tmdbId = (m["tmdb"] ?: m["tmdb_id"])?.trim()?.toIntOrNull()?.takeIf { it > 0 },
                     )
-                )
+                ))
             }
         }
         return out
     }
 
-    fun series(force: Boolean): List<SeriesItem> {
+    fun series(force: Boolean, reuse: (SeriesItem) -> SeriesItem = { it }): List<SeriesItem> {
         val cats = categories("get_series_categories", force)
         val out = ArrayList<SeriesItem>()
         val f = cache.fetch(api("get_series"), ua, CACHE_MS, force)
@@ -166,7 +171,7 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                 val id = m["series_id"] ?: return@forEachObject
                 val name = m["name"]?.trim().orEmpty().ifEmpty { "Series $id" }
                 val year = (m["releaseDate"] ?: m["release_date"] ?: m["year"])?.take(4)?.takeIf { it.all(Char::isDigit) && it.length == 4 }
-                out.add(
+                out.add(reuse(
                     SeriesItem(
                         key = "s:" + ChannelMatcher.normalize(ChannelMatcher.cleanVodTitle(name).replace(Regex("""\(\d{4}\)"""), "")),
                         providerId = cfg.id,
@@ -174,16 +179,16 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                         cover = m["cover"]?.takeIf { it.startsWith("http") },
                         backdrop = m["backdrop_path"]?.takeIf { it.startsWith("http") },
                         plot = m["plot"]?.takeIf { it.isNotBlank() },
-                        genre = m["genre"]?.takeIf { it.isNotBlank() },
-                        year = year,
-                        rating = m["rating"]?.takeIf { it.isNotBlank() && it != "0" },
+                        genre = m["genre"]?.takeIf { it.isNotBlank() }?.let(::shared),
+                        year = year?.let(::shared),
+                        rating = m["rating"]?.takeIf { it.isNotBlank() && it != "0" }?.let(::shared),
                         category = m["category_id"]?.let { cats[it] },
                         added = m["last_modified"]?.toLongOrNull() ?: 0L,
                         seriesId = id,
                         tmdbId = (m["tmdb"] ?: m["tmdb_id"])?.trim()?.toIntOrNull()?.takeIf { it > 0 },
-                        versions = listOf(SeriesVersion(cfg.id, id, m["category_id"]?.let { cats[it] }, versionLabel(name, m["category_id"]?.let { cats[it] }))),
+                        versions = listOf(SeriesVersion(cfg.id, id, m["category_id"]?.let { cats[it] }, shared(versionLabel(name, m["category_id"]?.let { cats[it] })))),
                     )
-                )
+                ))
             }
         }
         return out

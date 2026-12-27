@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.130
+
+- **Fixed the memory leak** behind the lag, dropped frames and crashes: lookup tables kept up to
+  three replaced libraries in memory (~100 MB each on a 138,000-title provider). Measured with a
+  library that size: 136/238/339/441 MB over successive updates before, a steady 136 MB after.
+- Starting a video stops a library update and drops its working copy (it restarts afterwards).
+- Refreshes reuse unchanged items; title matching uses ~1 MB instead of ~23 MB; the background
+  check no longer queues a job per title.
+- MemoryTest guards against the leak returning.
+
 ## 2.1 (builds 122+)
 
 ### Playback

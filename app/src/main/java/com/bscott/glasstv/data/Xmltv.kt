@@ -59,10 +59,13 @@ class XmltvParser(
         parser: XmlPullParser, into: MutableMap<String, MutableList<Programme>>, names: MutableMap<String, String>,
         /** EPG channel id → its <icon src>, for channels we have. */
         icons: MutableMap<String, String>? = null,
+        /** Called per entry; may throw to stop early. */
+        check: () -> Unit = {},
     ) {
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
+                check()
                 when (parser.name) {
                     "channel" -> readChannel(parser, names, icons)
                     "programme" -> readProgramme(parser, into)

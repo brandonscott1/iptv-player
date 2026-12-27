@@ -30,7 +30,7 @@ jobs:
             ~/.m2/repository/org/robolectric
           key: shots-${{ hashFiles('tools/fetch_preview_art.py') }}-robolectric-4.14.1
       - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest --tests 'com.bscott.glasstv.ParsersTest' --tests 'com.bscott.glasstv.CoreTest'
+        run: ./gradlew --no-daemon testDebugUnitTest --tests 'com.bscott.glasstv.ParsersTest' --tests 'com.bscott.glasstv.CoreTest' --tests 'com.bscott.glasstv.MemoryTest'
       - name: Fetch Creative Commons artwork for screenshots
         continue-on-error: true
         run: |
