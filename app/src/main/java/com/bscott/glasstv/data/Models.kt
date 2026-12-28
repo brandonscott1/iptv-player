@@ -93,13 +93,14 @@ data class Episode(
 
 /**
  * Episodes with a different key each. Some providers list an episode twice (or number several the
- * same): exact repeats are dropped, different copies are kept under their own key. Two cards with
+ * same): exact repeats are dropped, different copies are kept under their own key. Two different
+ * numbers are always both kept, even if the provider gave them the same link. Two cards with
  * one key in a row used to close the app when the series was opened.
  */
 internal fun uniqueEpisodes(eps: List<Episode>): List<Episode> {
-    val links = HashSet<String>()
+    val links = HashSet<Pair<String, String>>()
     val seen = HashMap<String, Int>()
-    return eps.filter { links.add(it.source.url) }.map { e ->
+    return eps.filter { links.add(it.key to it.source.url) }.map { e ->
         val n = (seen[e.key] ?: 0) + 1
         seen[e.key] = n
         if (n == 1) e else e.copy(key = "${e.key}#$n")
@@ -146,6 +147,8 @@ data class SeriesDetail(
     val year: String?,
     val backdrop: String?,
     val seasons: Map<Int, List<Episode>>,
+    /** Episode numbers each season skips. */
+    val gaps: Map<Int, List<Int>> = emptyMap(),
 )
 
 /** Xtream account details as the provider reports them. */

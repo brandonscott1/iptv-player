@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1 – Missing episodes
+
+- **Fixed (since build 139):** an episode given the same link as another one was hidden. Only exact repeats are now.
+- An episode the provider numbered wrongly, or labelled with the wrong season, goes in the gap it belongs in (`placeEpisodes`).
+- A season with a gap says so beside the episode count. Diagnostics has the provider's own titles either side of it.
+- With a gap, the episode list is checked again after 30 minutes rather than 6 hours.
+
 ## 2.1 – Crash review and lighter start-up
 
 - **Start-up:** the library update no longer starts the moment Halo opens. It waits until the remote has been still

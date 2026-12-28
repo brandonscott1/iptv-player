@@ -1162,7 +1162,10 @@ class Repository(private val context: Context) {
 
     suspend fun seriesDetail(item: SeriesItem): SeriesDetail = withContext(Dispatchers.IO) {
         item.m3uEpisodes?.let { eps ->
-            return@withContext SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, uniqueEpisodes(eps).groupBy { it.season }.toSortedMap())
+            return@withContext SeriesDetail(
+                item, item.plot, item.genre, item.year, item.backdrop, uniqueEpisodes(eps).groupBy { it.season }.toSortedMap(),
+                eps.groupBy { it.season }.mapValues { (_, l) -> missingNumbers(l.map { it.episode }) }.filterValues { it.isNotEmpty() },
+            )
         }
         val cfg = store.providers.value.firstOrNull { it.id == item.providerId }
             ?: return@withContext SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, emptyMap())

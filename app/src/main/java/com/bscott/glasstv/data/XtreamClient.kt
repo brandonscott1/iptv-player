@@ -213,15 +213,42 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
 
     fun seriesDetail(item: SeriesItem): SeriesDetail {
         val id = item.seriesId ?: return SeriesDetail(item, item.plot, item.genre, item.year, item.backdrop, emptyMap())
-        val f = cache.fetch(api("get_series_info", "&series_id=$id"), ua, 6 * HOUR)
-        val json = JSONObject(f.readText())
-        val info = json.optJSONObject("info") ?: JSONObject()
-        val seasons = sortedMapOf<Int, MutableList<Episode>>()
+        val url = api("get_series_info", "&series_id=$id")
+        val detail = parseSeries(item, JSONObject(cache.fetch(url, ua, 6 * HOUR).readText()))
+        // An episode is missing: ask again sooner than usual, in case it's been added since.
+        if (detail.gaps.isEmpty() || cache.isFresh(url, HOUR / 2)) return detail
+        return runCatching { parseSeries(item, JSONObject(cache.fetch(url, ua, HOUR / 2).readText())) }.getOrDefault(detail)
+    }
 
-        fun addEpisode(o: JSONObject, seasonHint: Int?) {
-            val epId = o.str("id") ?: return
-            val season = o.optInt("season", seasonHint ?: 1).takeIf { it > 0 } ?: (seasonHint ?: 1)
-            val num = o.optInt("episode_num", 0).takeIf { it > 0 } ?: ((seasons[season]?.size ?: 0) + 1)
+    internal fun parseSeries(item: SeriesItem, json: JSONObject): SeriesDetail {
+        val info = json.optJSONObject("info") ?: JSONObject()
+        val raw = ArrayList<JSONObject>()
+        val listed = ArrayList<ListedEpisode>()
+        var unplayable = 0
+
+        fun add(o: JSONObject, group: Int?) {
+            if (o.str("id") == null) { unplayable++; return }
+            raw.add(o)
+            listed.add(ListedEpisode(group, o.optInt("season", 0).takeIf { it > 0 }, o.optInt("episode_num", 0).takeIf { it > 0 }, o.str("title")))
+        }
+
+        when (val eps = json.opt("episodes")) {
+            is JSONObject -> eps.keys().forEach { k ->
+                val arr = eps.optJSONArray(k) ?: return@forEach
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(it, k.toIntOrNull()) }
+            }
+            is JSONArray -> for (i in 0 until eps.length()) {
+                when (val el = eps.opt(i)) {
+                    is JSONArray -> for (j in 0 until el.length()) el.optJSONObject(j)?.let { add(it, i + 1) }
+                    is JSONObject -> add(el, null)
+                }
+            }
+        }
+
+        val placed = placeEpisodes(listed)
+        val seasons = sortedMapOf<Int, MutableList<Episode>>()
+        raw.forEachIndexed { i, o ->
+            val (season, num) = placed[i]
             val ei = o.optJSONObject("info") ?: JSONObject()
             seasons.getOrPut(season) { ArrayList() }.add(
                 Episode(
@@ -232,24 +259,13 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
                     durationSecs = ei.optInt("duration_secs", 0).takeIf { it > 0 },
                     image = ei.str("movie_image")?.takeIf { it.startsWith("http") },
                     plot = ei.str("plot"),
-                    source = source(episodeUrl(epId, o.str("container_extension"))),
+                    source = source(episodeUrl(o.str("id").orEmpty(), o.str("container_extension"))),
                 )
             )
         }
-
-        when (val eps = json.opt("episodes")) {
-            is JSONObject -> eps.keys().forEach { k ->
-                val arr = eps.optJSONArray(k) ?: return@forEach
-                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { addEpisode(it, k.toIntOrNull()) }
-            }
-            is JSONArray -> for (i in 0 until eps.length()) {
-                when (val el = eps.opt(i)) {
-                    is JSONArray -> for (j in 0 until el.length()) el.optJSONObject(j)?.let { addEpisode(it, i + 1) }
-                    is JSONObject -> addEpisode(el, null)
-                }
-            }
-        }
         seasons.values.forEach { list -> list.sortBy { it.episode } }
+        val gaps = episodeGaps(listed, placed)
+        noteGaps(item, gaps, listed, placed, unplayable)
         return SeriesDetail(
             item = item,
             plot = info.str("plot") ?: item.plot,
@@ -257,10 +273,29 @@ class XtreamClient(private val cfg: ProviderConfig, private val cache: DiskCache
             year = item.year ?: (info.str("releaseDate") ?: info.str("release_date"))?.take(4),
             backdrop = info.firstUrl("backdrop_path") ?: item.backdrop ?: info.str("cover"),
             seasons = seasons,
+            gaps = gaps,
         )
     }
 
+    /** Puts a missing episode in Diagnostics, with the provider's own titles either side of it. */
+    private fun noteGaps(item: SeriesItem, gaps: Map<Int, List<Int>>, listed: List<ListedEpisode>, placed: List<Pair<Int, Int>>, unplayable: Int) {
+        for ((season, missing) in gaps) {
+            if (!notedGaps.add("${item.key}:${item.seriesId}:$season:$missing")) continue
+            val here = listed.indices.filter { placed[it].first == season }
+            fun title(i: Int?) = i?.let { "\"${listed[it].title.orEmpty().take(70)}\"" } ?: "nothing"
+            val before = here.filter { placed[it].second < missing.first() }.maxByOrNull { placed[it].second }
+            val after = here.filter { placed[it].second > missing.first() }.minByOrNull { placed[it].second }
+            Diag.log(
+                "Series",
+                "${item.name.take(60)} season $season: the provider sent ${here.size} episodes, none numbered ${missing.take(6).joinToString()}. " +
+                    "Before it: ${title(before)}. After it: ${title(after)}." +
+                    if (unplayable > 0) " $unplayable more came without a link." else "",
+            )
+        }
+    }
+
     companion object {
+        private val notedGaps: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
         const val HOUR = 60 * 60 * 1000L
         const val CACHE_MS = 12 * HOUR
 

@@ -660,7 +660,8 @@ fun SeriesDetailScreen(nav: Navigator, key: String) {
                         }
                     }
                     Spacer(Modifier.width(12.dp))
-                    T("${episodes.size} episodes", size = 12.sp, color = G.TextDim)
+                    val note = com.bscott.glasstv.data.gapNote(detail?.gaps?.get(season).orEmpty(), shownVersions.size)
+                    T(listOfNotNull("${episodes.size} episodes", note).joinToString("  ·  "), size = 12.sp, color = G.TextDim, maxLines = 1)
                 }
                 Spacer(Modifier.height(6.dp))
                 val epListState = rememberLazyListState()

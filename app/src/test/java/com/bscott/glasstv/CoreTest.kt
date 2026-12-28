@@ -223,4 +223,60 @@ class CoreTest {
         }
         assertEquals(emptyList<String>(), bad)
     }
+
+    // ------------------------------------------------------------ missing episodes
+
+    /** "group season number title", as a provider lists them. */
+    private fun listed(vararg rows: String) = rows.map { r ->
+        val p = r.split(' ', limit = 4)
+        com.bscott.glasstv.data.ListedEpisode(p[0].toIntOrNull(), p[1].toIntOrNull(), p[2].toIntOrNull(), p.getOrNull(3))
+    }
+    private fun placed(vararg rows: String) = com.bscott.glasstv.data.placeEpisodes(listed(*rows))
+    private fun gaps(vararg rows: String) = listed(*rows).let { com.bscott.glasstv.data.episodeGaps(it, com.bscott.glasstv.data.placeEpisodes(it)) }
+
+    @Test fun findsAnEpisodeTheProviderMisnumbered() {
+        // Title says 9, number says 10 (so two tens), or a second 8.
+        assertEquals(listOf(7, 8, 9, 10), placed("1 1 7 X S01E07", "1 1 8 X S01E08", "1 1 10 X S01E09", "1 1 10 X S01E10").map { it.second })
+        assertEquals(listOf(7, 8, 9, 10), placed("1 1 7 X S01E07", "1 1 8 X S01E08", "1 1 8 X S01E09", "1 1 10 X S01E10").map { it.second })
+        // Everything after 8 is one too high.
+        assertEquals(listOf(7, 8, 9, 10, 11), placed("1 1 7 X S01E07", "1 1 8 X S01E08", "1 1 10 X S01E09", "1 1 11 X S01E10", "1 1 12 X S01E11").map { it.second })
+        // Listed in season 2 but labelled season 1.
+        assertEquals(listOf(2 to 1, 2 to 2, 2 to 3, 2 to 4), placed("2 2 1", "2 2 2", "2 1 3", "2 2 4"))
+    }
+
+    @Test fun leavesGoodNumberingAlone() {
+        // All seasons lumped into one group: the episodes' own seasons are right.
+        assertEquals(listOf(1 to 1, 1 to 2, 1 to 3, 2 to 1, 2 to 2, 2 to 3), placed("1 1 1", "1 1 2", "1 1 3", "1 2 1", "1 2 2", "1 2 3"))
+        // Titles that number differently from start to end don't move anything.
+        assertEquals(listOf(1, 2, 3), placed("1 1 1 X S01E11", "1 1 2 X S01E12", "1 1 3 X S01E13").map { it.second })
+        assertEquals(listOf(1, 2, 3), placed("1 1 x A", "1 1 x B", "1 1 x C").map { it.second }) // no numbers at all
+    }
+
+    @Test fun saysWhichEpisodeIsMissing() {
+        assertEquals(mapOf(1 to listOf(9)), gaps("1 1 7", "1 1 8", "1 1 10"))
+        assertEquals(emptyMap<Int, List<Int>>(), gaps("1 1 7 X S01E07", "1 1 8 X S01E08-E09", "1 1 10 X S01E10")) // a double episode
+        assertEquals(emptyMap<Int, List<Int>>(), gaps("1 1 101", "1 1 201", "1 1 301")) // its own numbering
+        assertEquals("Episode 9 hasn't been sent by your provider", com.bscott.glasstv.data.gapNote(listOf(9), 1))
+        assertEquals("Episodes 3, 4 and 9 aren't in this version – try another above", com.bscott.glasstv.data.gapNote(listOf(3, 4, 9), 2))
+        assertNull(com.bscott.glasstv.data.gapNote(emptyList(), 1))
+    }
+
+    /** Two episodes given the same link are still two episodes (build 139 hid the second). */
+    @Test fun sharedLinkDoesNotHideAnEpisode() {
+        val eps = com.bscott.glasstv.data.uniqueEpisodes(listOf(ep(8, "s:1:8", "http://a/8"), ep(9, "s:1:9", "http://a/8"), ep(10, "s:1:10", "http://a/10")))
+        assertEquals(listOf(8, 9, 10), eps.map { it.episode })
+    }
+
+    @Test fun readsAProvidersSeriesPage() {
+        val dir = java.io.File(System.getProperty("java.io.tmpdir"), "halo-series-test")
+        val client = com.bscott.glasstv.data.XtreamClient(
+            com.bscott.glasstv.data.ProviderConfig("p", "P", com.bscott.glasstv.data.ProviderType.XTREAM, "http://h.example", "u", "p"), com.bscott.glasstv.data.DiskCache(dir),
+        )
+        val item = com.bscott.glasstv.data.SeriesItem("s:x", "p", "X", null, null, null, null, null, null, null, 1L, "5")
+        fun e(id: Int, n: String, t: String) = """{"id":"$id","episode_num":$n,"season":1,"title":"$t","container_extension":"mkv"}"""
+        val d = client.parseSeries(item, org.json.JSONObject("""{"episodes":{"1":[${e(1, "1", "X - S01E01 - One")},${e(2, "\"2\"", "X - S01E02 - Two")},${e(4, "4", "X - S01E04 - Four")}]}}"""))
+        assertEquals(listOf(1, 2, 4), d.seasons.getValue(1).map { it.episode })
+        assertEquals("Two", d.seasons.getValue(1)[1].title)
+        assertEquals(mapOf(1 to listOf(3)), d.gaps)
+    }
 }
