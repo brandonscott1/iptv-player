@@ -35,7 +35,7 @@ for name, q in [("01 The Martian", "id=tt3659388"), ("02 Oppenheimer", "id=tt153
         st, h, b = get(o["url"])
         line = f"  {str(o.get('source')):8} dl={o.get('downloadCount')} rank={(o.get('rank') or {}).get('score')} HTTP {st} {h.get('content-type')} {len(b)}B"
         if st == 200:
-            open(f"/tmp/subs/{name} {pool.index(o)}{' HI' if o.get('isHearingImpaired') else ''}.srt".replace("/", ""), "wb").write(b)
+            open("/tmp/subs/" + f"{name} {pool.index(o)}{' HI' if o.get('isHearingImpaired') else ''}.srt".replace("/", ""), "wb").write(b)
             cues = [(ms(m.groups()[:3]), ms(m.groups()[4:7])) for m in T.finditer(b.decode("utf8", "replace"))]
             line += f" cues={len(cues)}" + (f" first={clock(min(x[0] for x in cues))} last={clock(max(x[1] for x in cues))}" if cues else " starts:" + repr(b[:60]))
         else: line += " " + hide(b.decode("utf8", "replace"))[:200]
