@@ -65,7 +65,10 @@ import androidx.media3.common.Player
 import com.bscott.glasstv.GlassApp
 import com.bscott.glasstv.data.WatchProgress
 import com.bscott.glasstv.player.PlayerController
+import com.bscott.glasstv.player.SubtitleTracks
+import com.bscott.glasstv.player.TextTrack
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.withStyle
 
@@ -110,6 +113,8 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setPreferredAudioLanguage(store.preferredAudio)
             .setPreferredTextLanguage(subs)
+            // Files mark the "forced" track (foreign speech only) as the default: don't let that win.
+            .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs == null)
             .build()
         playback.playVod(req.progressKey, req.title, req.sources, req.startMs)
@@ -202,10 +207,28 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
     var cue by remember { mutableStateOf<com.bscott.glasstv.data.Cue?>(null) }
     var candidates by remember { mutableStateOf<List<com.bscott.glasstv.data.OnlineSub>>(emptyList()) }
     fun durationMs() = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-    fun streamHasSubs() = exo.currentTracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { g.isTrackSupported(it) } }
+    fun ownSubs() = SubtitleTracks.read(exo.currentTracks)
+    /** The video's own track that Halo picked by itself (null once you choose one, or online ones are on). */
+    var ownTrack by remember { mutableStateOf<TextTrack?>(null) }
+    fun useOwn(t: TextTrack) {
+        val g = exo.currentTracks.groups.getOrNull(t.group) ?: return
+        cues = null; cueSource = null
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, t.index))
+            .build()
+    }
+    /** Nothing complete to show: use what there is, and say so rather than leave you wondering. */
+    fun noFullSubs(why: String?) {
+        com.bscott.glasstv.data.Diag.log("Subtitles", "${req.title}: ${why ?: "nothing complete found online"}")
+        val partial = SubtitleTracks.fallback(ownSubs(), repo.subtitleLanguage())
+        if (partial != null) { useOwn(partial); playback.notify("Couldn't find full subtitles – these may miss some lines") }
+        else playback.notify(why ?: "No subtitles found for this title")
+    }
     fun applySubs(sub: com.bscott.glasstv.data.OnlineSub, list: List<com.bscott.glasstv.data.Cue>, quiet: Boolean) {
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         cues = list; cueSource = sub; subOffset = 0; subScale = 1.0
+        ownTrack = null
         store.preferredSubtitles = repo.subtitleLanguage() // next time they load by themselves
         if (!quiet) playback.notify("Subtitles on · ${sub.source ?: "online"}")
     }
@@ -226,17 +249,22 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
             playback.notify("Couldn't find complete subtitles – try another from the list")
         }
     }
-    /** Automatic pick: of the best three regular files, the most complete one. */
+    /** Of the best three regular files, the most complete one. */
+    suspend fun mostComplete(list: List<com.bscott.glasstv.data.OnlineSub>): Pair<com.bscott.glasstv.data.OnlineSub, List<com.bscott.glasstv.data.Cue>>? {
+        val pool = list.filter { !it.forced && !it.hearingImpaired }.take(3).ifEmpty { list.take(3) }
+        var best: Pair<com.bscott.glasstv.data.OnlineSub, List<com.bscott.glasstv.data.Cue>>? = null
+        for (s in pool) {
+            val cs = runCatching { repo.loadSubtitle(s) }.getOrNull() ?: continue
+            if (cs.isEmpty() || com.bscott.glasstv.data.SubtitleParser.looksPartial(cs, durationMs())) continue
+            if (best == null || cs.size > best.second.size) best = s to cs
+        }
+        return best
+    }
     fun autoPick(list: List<com.bscott.glasstv.data.OnlineSub>) {
         scope.launch {
-            val pool = list.filter { !it.forced && !it.hearingImpaired }.take(3).ifEmpty { list.take(3) }
-            var best: Pair<com.bscott.glasstv.data.OnlineSub, List<com.bscott.glasstv.data.Cue>>? = null
-            for (s in pool) {
-                val cs = runCatching { repo.loadSubtitle(s) }.getOrNull() ?: continue
-                if (cs.isEmpty() || com.bscott.glasstv.data.SubtitleParser.looksPartial(cs, durationMs())) continue
-                if (best == null || cs.size > best.second.size) best = s to cs
-            }
-            best?.let { (s, cs) -> applySubs(s, cs, quiet = true) }
+            val best = mostComplete(list)
+            ensureActive() // left the video while it was looking
+            if (best != null) applySubs(best.first, best.second, quiet = true) else noFullSubs(null)
         }
     }
     fun searchOnline(auto: Boolean) {
@@ -252,17 +280,66 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                     }
                 }
                 .onFailure { e ->
-                    if (!auto) playback.notify(e.message ?: "Couldn't search for subtitles")
-                    else com.bscott.glasstv.data.Diag.log("Subtitles", "${req.title}: ${e.message}")
+                    if (e is kotlinx.coroutines.CancellationException) return@onFailure
+                    if (!auto) playback.notify(e.message ?: "Couldn't search for subtitles") else noFullSubs(e.message)
                 }
         }
     }
-    // Subtitles switched on for this profile but the stream has none: fetch them automatically.
+    /** The video's own full track in your language if it has one, otherwise the most complete file online. */
+    fun autoSubtitles() {
+        val lang = repo.subtitleLanguage()
+        val own = ownSubs()
+        val full = SubtitleTracks.full(own, lang)
+        com.bscott.glasstv.data.Diag.log("Subtitles", "${req.title}: ${SubtitleTracks.describe(own)}. Using ${full?.let { it.label ?: it.language } ?: "online ones"}")
+        when {
+            full != null -> { useOwn(full); ownTrack = full }
+            canFindOnline && repo.hasSubtitleKey -> searchOnline(auto = true)
+            else -> SubtitleTracks.fallback(own, lang)?.let(::useOwn)
+        }
+    }
+    // Subtitles switched on for this profile: choose them once the video's own tracks are known.
     SafeEffect(Unit) {
-        if (!canFindOnline || store.preferredSubtitles == null || !repo.hasSubtitleKey) return@SafeEffect
+        if (store.preferredSubtitles == null) return@SafeEffect
         var waited = 0
-        while (waited < 20_000 && exo.playbackState != Player.STATE_READY) { delay(250); waited += 250 }
-        if (!streamHasSubs()) searchOnline(auto = true)
+        while (waited < 30_000 && exo.playbackState != Player.STATE_READY) { delay(250); waited += 250 }
+        autoSubtitles()
+    }
+    // Some partial tracks aren't labelled as partial. While one Halo picked is on, count its lines;
+    // if there are few, compare with the full subtitles online for the same two minutes.
+    SafeEffect(ownTrack) {
+        if (ownTrack == null || !canFindOnline || !repo.hasSubtitleKey) return@SafeEffect
+        var lines = 0
+        val listener = object : Player.Listener {
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) { if (cueGroup.cues.isNotEmpty()) lines++ }
+        }
+        exo.addListener(listener)
+        try {
+            var online: Pair<com.bscott.glasstv.data.OnlineSub, List<com.bscott.glasstv.data.Cue>>? = null
+            var from = exo.currentPosition
+            var last = from
+            while (true) {
+                delay(2_000)
+                val now = exo.currentPosition
+                if (now < last || now - last > 6_000) { from = now; lines = 0 } // skipped: start counting again
+                last = now
+                if (now - from < 120_000) continue
+                if (SubtitleTracks.quiet(lines, now - from)) {
+                    val o = online ?: runCatching { repo.onlineSubtitles(req.kind, req.refKey, req.season, req.episode) }.getOrNull()
+                        ?.let { candidates = it; mostComplete(it) } ?: break // nothing to compare with
+                    online = o
+                    val expected = o.second.count { it.startMs in from..now }
+                    if (SubtitleTracks.missingLines(lines, expected)) {
+                        com.bscott.glasstv.data.Diag.log("Subtitles", "${req.title}: the video's own track showed $lines lines in ${(now - from) / 1000}s, the full one has $expected. Switched")
+                        applySubs(o.first, o.second, quiet = true)
+                        playback.notify("The video's own subtitles were missing lines – switched to full ones")
+                        break
+                    }
+                }
+                from = now; lines = 0
+            }
+        } finally {
+            exo.removeListener(listener)
+        }
     }
     SafeEffect(cues, subOffset, subScale) {
         val c = cues ?: run { cue = null; return@SafeEffect }
@@ -529,7 +606,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                     title = title,
                     subtitle = if (req.kind == "episode") "Series ${req.season} · Episode ${req.episode}" else null,
                     playing = playing, position = position, duration = duration,
-                    subtitlesOn = if (streamHasSubs() || (canFindOnline && repo.hasSubtitleKey)) (cues != null || store.preferredSubtitles != null) else null,
+                    subtitlesOn = if (ownSubs().isNotEmpty() || (canFindOnline && repo.hasSubtitleKey)) (cues != null || store.preferredSubtitles != null) else null,
                     playFocus = kidsPlayFr,
                     onActivity = { poke() },
                     onFocusedChange = { kidsFocused = it },
@@ -539,17 +616,13 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
                     onSeek = { seekBy(it) },
                     onSubtitles = {
                         if (cues != null || store.preferredSubtitles != null) {
-                            store.preferredSubtitles = null; cues = null; cueSource = null
+                            store.preferredSubtitles = null; cues = null; cueSource = null; ownTrack = null
                             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                             playback.notify("Subtitles off")
                         } else {
-                            val lang = repo.subtitleLanguage()
-                            store.preferredSubtitles = lang
-                            if (streamHasSubs()) {
-                                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(lang).build()
-                                playback.notify("Subtitles on")
-                            } else searchOnline(auto = true)
+                            store.preferredSubtitles = repo.subtitleLanguage()
+                            playback.notify("Subtitles on")
+                            autoSubtitles()
                         }
                     },
                 )
@@ -636,7 +709,7 @@ fun VodPlayerScreen(nav: Navigator, req: PlayRequest) {
         val base = trackOptions(exo, type, store)
         val options: List<Pair<String, () -> Unit>> = if (type != C.TRACK_TYPE_TEXT) base else buildList {
             // Choosing Off or one of the stream's own tracks turns online subtitles off.
-            base.forEach { (label, apply) -> add(label to { apply(); cues = null; cueSource = null }) }
+            base.forEach { (label, apply) -> add(label to { apply(); cues = null; cueSource = null; ownTrack = null }) }
             cueSource?.let { s ->
                 add("Online · ${s.label}  ✓" to {})
                 add("Subtitle timing (${offsetLabel(subOffset)}${if (subScale != 1.0) ", drift fixed" else ""})" to { timingOpen = true })
@@ -763,8 +836,10 @@ private fun trackOptions(exo: androidx.media3.exoplayer.ExoPlayer, type: Int, st
         for (i in 0 until g.length) {
             if (!g.isTrackSupported(i)) continue
             val f = g.getTrackFormat(i)
+            val sub = if (type == C.TRACK_TYPE_TEXT) SubtitleTracks.of(f, 0, i) ?: continue else null
             val lang = f.language?.let { java.util.Locale(it).displayLanguage.takeIf { d -> d.isNotBlank() && d != it } ?: it.uppercase() }
             val extra = when {
+                sub?.partial == true -> "some lines only"
                 type == C.TRACK_TYPE_AUDIO && f.channelCount >= 6 -> "5.1"
                 type == C.TRACK_TYPE_AUDIO && f.channelCount == 2 -> "Stereo"
                 else -> null

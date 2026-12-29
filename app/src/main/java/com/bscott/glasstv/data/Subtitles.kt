@@ -102,6 +102,8 @@ object SubtitleParser {
     /** True when a file only covers part of the dialogue (forced/foreign-only subtitles). */
     fun looksPartial(cues: List<Cue>, durationMs: Long): Boolean {
         if (durationMs < 20 * 60_000L) return cues.size < 10
+        // Half of a film once split over two discs ("CD1", "CD2").
+        if (cues.maxOfOrNull { it.endMs } ?: 0L < durationMs * 0.6) return true
         val perMinute = cues.size / (durationMs / 60_000.0)
         return perMinute < 2.0
     }

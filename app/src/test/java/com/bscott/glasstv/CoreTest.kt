@@ -279,4 +279,68 @@ class CoreTest {
         assertEquals("Two", d.seasons.getValue(1)[1].title)
         assertEquals(mapOf(1 to listOf(3)), d.gaps)
     }
+
+    // ------------------------------------------------------------ subtitles inside the video
+
+    private fun text(language: String?, label: String? = null, flags: Int = 0, mime: String = "application/x-subrip") =
+        androidx.media3.common.Format.Builder().setId("${language}$label$flags").setSampleMimeType(mime).setLanguage(language).setLabel(label).setSelectionFlags(flags).build()
+    private val forcedDefault = androidx.media3.common.C.SELECTION_FLAG_FORCED or androidx.media3.common.C.SELECTION_FLAG_DEFAULT
+    private fun tracks(vararg f: androidx.media3.common.Format) = f.mapIndexedNotNull { i, x -> com.bscott.glasstv.player.SubtitleTracks.of(x, i, 0) }
+
+    /** What the player library itself picks from these tracks, set up as Halo sets it up. */
+    private fun libraryPicks(ignoreDefault: Boolean, vararg f: androidx.media3.common.Format): String? {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(ctx)
+        selector.parameters = selector.buildUponParameters().setPreferredTextLanguage("en")
+            .apply { if (ignoreDefault) setIgnoredTextSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT) }.build()
+        selector.init({ }, androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(ctx).build())
+        val renderer = object : androidx.media3.exoplayer.RendererCapabilities {
+            override fun getName() = "text"
+            override fun getTrackType() = androidx.media3.common.C.TRACK_TYPE_TEXT
+            override fun supportsFormat(format: androidx.media3.common.Format) = androidx.media3.exoplayer.RendererCapabilities.create(androidx.media3.common.C.FORMAT_HANDLED)
+            override fun supportsMixedMimeTypeAdaptation() = androidx.media3.exoplayer.RendererCapabilities.ADAPTIVE_NOT_SUPPORTED
+        }
+        val groups = androidx.media3.exoplayer.source.TrackGroupArray(*f.map { androidx.media3.common.TrackGroup(it.id!!, it) }.toTypedArray())
+        val r = selector.selectTracks(arrayOf(renderer), groups, androidx.media3.exoplayer.source.MediaSource.MediaPeriodId(Any()), androidx.media3.common.Timeline.EMPTY)
+        return r.selections[0]?.selectedFormat?.id
+    }
+
+    /** The cause of "subtitles don't show every time someone talks". */
+    @Test fun fullSubtitlesBeatForcedOnes() {
+        val forced = text("eng", "English (Forced)", forcedDefault)
+        val full = text("eng", "English")
+        assertEquals(forced.id, libraryPicks(false, forced, full)) // left to itself, the library picks the forced one
+        assertEquals(full.id, libraryPicks(true, forced, full))
+        assertEquals("English", com.bscott.glasstv.player.SubtitleTracks.full(tracks(forced, full), "en")?.label)
+    }
+
+    @Test fun picksSubtitleTracksSensibly() {
+        val t = com.bscott.glasstv.player.SubtitleTracks
+        // Only a forced track, or only other languages: nothing full, so Halo looks online.
+        assertNull(t.full(tracks(text("eng", null, forcedDefault)), "en"))
+        assertNull(t.full(tracks(text("eng", "Signs & Songs")), "en"))
+        assertNull(t.full(tracks(text("ara"), text("fra", "French")), "en"))
+        assertNull(t.full(tracks(text("eng", "Director's commentary")), "en"))
+        // ...with the partial one kept for when online has nothing either.
+        assertEquals(true, t.fallback(tracks(text("ara"), text("eng", null, forcedDefault)), "en")?.partial)
+        assertNull(t.fallback(tracks(text("ara")), "en"))
+        // Regular before SDH; SDH if that's all there is; the name counts when there's no language.
+        assertEquals("English", t.full(tracks(text("eng", "English [SDH]"), text("en-GB", "English")), "en")?.label)
+        assertEquals("English [SDH]", t.full(tracks(text("eng", "English [SDH]")), "en")?.label)
+        assertEquals("English", t.full(tracks(text(null, "English")), "en")?.label)
+        // The caption track every .ts file claims to have isn't subtitles.
+        assertTrue(tracks(text(null, null, 0, "application/cea-608")).isEmpty())
+    }
+
+    @Test fun noticesAnUnlabelledPartialTrack() {
+        val t = com.bscott.glasstv.player.SubtitleTracks
+        assertTrue(t.quiet(3, 120_000) && t.missingLines(3, 24))
+        assertFalse(t.quiet(20, 120_000))       // plenty of lines
+        assertFalse(t.missingLines(2, 3))       // a quiet scene: the full one is quiet too
+        assertFalse(t.missingLines(15, 24))     // same lines, split differently
+        // One disc of a two-disc film.
+        val half = List(900) { com.bscott.glasstv.data.Cue(it * 5_000L, it * 5_000L + 2_000, "x") }
+        assertTrue(com.bscott.glasstv.data.SubtitleParser.looksPartial(half, 152 * 60_000L))
+        assertFalse(com.bscott.glasstv.data.SubtitleParser.looksPartial(half, 80 * 60_000L))
+    }
 }

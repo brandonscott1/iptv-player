@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1 – Subtitles missing lines
+
+- **Fixed:** with a full and a "forced" (foreign speech only) track in the video, the forced one was shown, because files
+  mark it as the default and the player library puts that first (`SubtitleTracks`, checked against the library itself).
+- **Fixed:** any subtitle track in the video, in any language, stopped Halo looking online. Every `.ts` file claims to have one.
+- A track that turns out to be partial without saying so is noticed within two minutes and replaced with the full one online.
+- One disc of a two-disc film no longer counts as full subtitles. If nothing complete is found, Halo says so.
+- Checked with 44 real files (58,652 lines): Halo's own reading and timing of online subtitles loses none.
+
 ## 2.1 – Missing episodes
 
 - **Fixed (since build 139):** an episode given the same link as another one was hidden. Only exact repeats are now.
