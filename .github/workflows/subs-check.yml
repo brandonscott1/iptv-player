@@ -1,0 +1,14 @@
+name: Subtitle service check
+on:
+  push:
+    branches: [subs-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/subs_check.py
+        env:
+          WYZIE_API_KEY: ${{ secrets.WYZIE_API_KEY }}
